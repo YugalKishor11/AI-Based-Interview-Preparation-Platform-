@@ -33,6 +33,7 @@ const HistoryPage = lazy(() => import('../features/history/HistoryPage').then(m 
 const CreditsPage = lazy(() => import('../features/credits/CreditsPage').then(m => ({ default: m.CreditsPage })));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const VoiceCheckPage = lazy(() => import('../features/settings/VoiceCheckPage').then(m => ({ default: m.VoiceCheckPage })));
+const DiagnosticsPage = lazy(() => import('../features/settings/DiagnosticsPage').then(m => ({ default: m.DiagnosticsPage })));
 
 const DesignShowcasePage = lazy(() => import('../features/showcase/DesignShowcasePage').then(m => ({ default: m.DesignShowcasePage })));
 const PrivacyPage = lazy(() => import('../features/legal/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
@@ -214,6 +215,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<RouteLoader />}>
             <VoiceCheckPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'settings/diagnostics',
+        element: (
+          <Suspense fallback={<RouteLoader />}>
+            <DiagnosticsPage />
           </Suspense>
         ),
       },

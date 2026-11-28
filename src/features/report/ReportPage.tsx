@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ScoreRing } from '../../shared/ui/ScoreRing';
 import { Badge } from '../../shared/ui/Badge';
@@ -9,7 +9,7 @@ import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '..
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../shared/ui/Dialog';
 import { SEED_REPORTS } from '../../data/mock/seed';
 import { reportsRepo } from '../../data';
-import { RubricScore } from '../../data/contracts';
+import { Report, RubricScore } from '../../data/contracts';
 import {
   Printer,
   Share2,
@@ -28,7 +28,42 @@ import {
 
 export const ReportPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const report = (id && SEED_REPORTS[id]) || SEED_REPORTS['rep-101'];
+  const [report, setReport] = useState<Report | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadReport = async () => {
+      setLoading(true);
+      if (!id) {
+        setReport(SEED_REPORTS['rep-101']);
+        setLoading(false);
+        return;
+      }
+      try {
+        const rep = await reportsRepo.get(id);
+        if (mounted) setReport(rep);
+      } catch (err) {
+        console.warn('Could not load report via repo:', err);
+        const storedStr = localStorage.getItem(`prepsphere_report_${id}`);
+        if (storedStr && mounted) {
+          try {
+            setReport(JSON.parse(storedStr));
+          } catch {
+            setReport(SEED_REPORTS[id] || SEED_REPORTS['rep-101']);
+          }
+        } else if (mounted) {
+          setReport(SEED_REPORTS[id] || SEED_REPORTS['rep-101']);
+        }
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+    loadReport();
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
 
   // Why this score drawer state
   const [activeWhyRubric, setActiveWhyRubric] = useState<RubricScore | null>(null);
@@ -50,12 +85,23 @@ export const ReportPage: React.FC = () => {
     window.print();
   };
 
+  if (loading || !report) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
+        <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <p className="text-xs text-txt-muted">Loading evidence-linked evaluation report...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-8 pb-16 max-w-5xl mx-auto">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 no-print">
         <div className="flex items-center gap-2">
-          <Badge variant="demo">Demo Report</Badge>
+          <Badge variant={report.isDemo ? 'demo' : 'ai'}>
+            {report.isDemo ? 'Demo Report' : 'Evidence-Linked Evaluation'}
+          </Badge>
           <span className="text-xs text-txt-muted">Session ID: {report.sessionId}</span>
         </div>
 

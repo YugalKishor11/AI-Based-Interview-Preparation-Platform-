@@ -32,6 +32,13 @@ export function useGlobalHotkeys({ onOpenCommand, onOpenHelp }: HotkeysProps) {
         return;
       }
 
+      // Cmd/Ctrl + Shift + D -> Truth & Diagnostics Panel
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        navigate('/app/settings/diagnostics');
+        return;
+      }
+
       // Help: '?'
       if (e.key === '?') {
         e.preventDefault();

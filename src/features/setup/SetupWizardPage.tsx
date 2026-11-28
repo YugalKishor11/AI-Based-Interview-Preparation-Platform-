@@ -186,6 +186,27 @@ export const SetupWizardPage: React.FC = () => {
   };
 
   const handleProceedToInterviewer = () => {
+    const plan = {
+      type: type as any,
+      targetRole: role,
+      experienceLevel: level as any,
+      difficulty: difficulty as any,
+      durationMinutes: duration,
+      questionCount: questionCount,
+      language: language || 'English',
+      resumeText: parsedResume?.rawTextHash ? parsedResume.summary : undefined,
+      resumeFileName: resumeFileName || undefined,
+      estimatedCredits,
+      isDemo: false,
+    };
+    try {
+      localStorage.setItem('prepsphere_current_plan', JSON.stringify(plan));
+      localStorage.setItem('prepsphere_selected_role', role);
+      localStorage.setItem('prepsphere_selected_type', type);
+      if (parsedResume?.skills) {
+        localStorage.setItem('prepsphere_resume_tech', JSON.stringify(parsedResume.skills));
+      }
+    } catch {}
     navigate('/app/interview/new/interviewer');
   };
 

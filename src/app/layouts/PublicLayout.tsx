@@ -5,12 +5,14 @@ import { AmbientLights } from '../../shared/ui/AmbientLights';
 import { CommandPalette } from '../../shared/ui/CommandPalette';
 import { Sparkles, Shield, Heart } from 'lucide-react';
 import { Badge } from '../../shared/ui/Badge';
+import { SystemFallbackBanner } from '../../shared/ui/SystemFallbackBanner';
 
 export const PublicLayout: React.FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
 
   return (
     <div className="public-layout">
+      <SystemFallbackBanner />
       <AmbientLights />
       <TopBar isPublic onOpenCommand={() => setCommandOpen(true)} />
 

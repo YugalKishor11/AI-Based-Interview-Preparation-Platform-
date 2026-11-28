@@ -20,6 +20,8 @@ import { getVoiceConfig } from '../../shared/audio/voiceRegistry';
 import { isGeminiConfigured } from '../../shared/ai/geminiService';
 import { getSupabaseCredentials, isSupabaseConfigured, supabase } from '../../data/supabase/client';
 import { normalizeQuestionText } from '../../../supabase/functions/_shared/repeatGuard';
+import { getTailoredQuestions, findRoleFamily, RoleQuestion } from '../../data/taxonomy/roleFamilies';
+import { generateDynamicReport } from '../../data/reports/reportGenerator';
 import {
   Mic,
   MicOff,
@@ -77,6 +79,7 @@ async function callNextTurnApi(params: {
   answerText: string;
   typed: boolean;
   elapsedSeconds: number;
+  questions?: RoleQuestion[];
 }): Promise<NextTurnResponse> {
   const creds = getSupabaseCredentials();
   const isSupabase = isSupabaseConfigured();
@@ -122,14 +125,26 @@ function localTurnEngine(params: {
   answerText: string;
   typed: boolean;
   elapsedSeconds: number;
+  questions?: RoleQuestion[];
 }): Promise<NextTurnResponse> {
+  const questionsList = (params.questions && params.questions.length > 0)
+    ? params.questions
+    : SCRIPTED_QUESTIONS.map((q, idx) => ({
+        id: `q-${idx + 1}`,
+        position: idx + 1,
+        topic: 'System Design',
+        text: q.text,
+        guidance: '',
+        expectedKeywords: [],
+      }));
+
   const resumeKey = `prepsphere_resumable_${params.sessionId}`;
   let resumable: ResumableInterviewState = {
     turn_seq: 0,
     position: 0,
     followups_used_for_current: 0,
     asked_question_ids: [],
-    asked_texts_normalized: [normalizeQuestionText(SCRIPTED_QUESTIONS[0].text)],
+    asked_texts_normalized: [normalizeQuestionText(questionsList[0].text)],
     elapsed_ms: params.elapsedSeconds * 1000,
     is_completed: false,
   };
@@ -141,44 +156,43 @@ function localTurnEngine(params: {
     } catch {}
   }
 
-  const currentPos = Math.min(resumable.position, SCRIPTED_QUESTIONS.length - 1);
+  const currentPos = Math.min(resumable.position, questionsList.length - 1);
   let action: 'ask_followup' | 'next_question' | 'wrap_up' = 'ask_followup';
   let nextPos = currentPos;
   let followupsUsed = resumable.followups_used_for_current;
   let spokenText = '';
 
-  // Max 2 follow-ups rule: advance when 2 follow-ups reached
-  if (followupsUsed >= 2) {
+  // Max 1 follow-up rule in local mode to maintain interview flow
+  if (followupsUsed >= 1) {
     const candidateNextPos = currentPos + 1;
-    if (candidateNextPos >= SCRIPTED_QUESTIONS.length) {
+    if (candidateNextPos >= questionsList.length) {
       action = 'wrap_up';
-      spokenText = 'Thank you for walking me through those components. That concludes our planned interview questions today. Let us wrap up and review your report.';
+      spokenText = 'Thank you for walking me through your background and responses. That concludes our planned interview questions today. Let us wrap up so you can review your performance report.';
     } else {
       action = 'next_question';
       nextPos = candidateNextPos;
       followupsUsed = 0;
-      spokenText = `Understood. Moving forward to our next question: ${SCRIPTED_QUESTIONS[candidateNextPos].text}`;
+      spokenText = `Understood. Moving forward to our next question: ${questionsList[candidateNextPos].text}`;
     }
   } else {
     // Generate follow-up or advance
     const wordCount = params.answerText.trim().split(/\s+/).length;
-    if (wordCount > 25 && followupsUsed >= 1) {
+    if (wordCount > 30) {
       const candidateNextPos = currentPos + 1;
-      if (candidateNextPos >= SCRIPTED_QUESTIONS.length) {
+      if (candidateNextPos >= questionsList.length) {
         action = 'wrap_up';
-        spokenText = 'Thank you for walking me through those components. That concludes our planned topics today.';
+        spokenText = 'Thank you for walking me through your background and responses. That concludes our planned interview questions today.';
       } else {
         action = 'next_question';
         nextPos = candidateNextPos;
         followupsUsed = 0;
-        spokenText = `Great explanation. Let us move to the next technical topic: ${SCRIPTED_QUESTIONS[candidateNextPos].text}`;
+        spokenText = `Great explanation. Let us move to the next topic: ${questionsList[candidateNextPos].text}`;
       }
     } else {
       action = 'ask_followup';
       followupsUsed += 1;
-      spokenText = followupsUsed === 1
-        ? 'That addresses the primary flow. How does your architecture handle node partition recovery under high concurrent load?'
-        : 'Good insight on the failure modes. What specific metrics or p99 SLAs would you track to alert on degraded performance?';
+      const currentQ = questionsList[currentPos];
+      spokenText = `Understood. Could you elaborate on how you measure success and handle unexpected trade-offs or failure modes in this scenario?`;
     }
   }
 
@@ -242,7 +256,26 @@ export const LiveRoomPage: React.FC = () => {
   const sttOptionsRef = useRef<SttOptions | null>(null);
   const accumulatedSpeechRef = useRef<string>('');
   const silenceTimerRef = useRef<any>(null);
+  const silenceWatchdogRef = useRef<any>(null);
   const isCandidateSpeakingRef = useRef<boolean>(false);
+
+  // Dynamic Questions from 14 Role Families Taxonomy & Confirmed Candidate Skills
+  const [activeQuestions] = useState<RoleQuestion[]>(() => {
+    let targetRole = 'Staff Software Engineer';
+    let skills: string[] = [];
+    try {
+      const planStr = localStorage.getItem(`prepsphere_plan_${sessionId}`) || localStorage.getItem('prepsphere_current_plan');
+      if (planStr) {
+        const parsed = JSON.parse(planStr);
+        if (parsed.targetRole) targetRole = parsed.targetRole;
+      }
+      const techStr = localStorage.getItem('prepsphere_resume_tech');
+      if (techStr) {
+        skills = JSON.parse(techStr);
+      }
+    } catch {}
+    return getTailoredQuestions(targetRole, skills);
+  });
 
   // Room state
   const [typedAnswer, setTypedAnswer] = useState('');
@@ -274,11 +307,21 @@ export const LiveRoomPage: React.FC = () => {
           clearTimeout(silenceTimerRef.current);
           silenceTimerRef.current = null;
         }
+        if (silenceWatchdogRef.current) {
+          clearTimeout(silenceWatchdogRef.current);
+          silenceWatchdogRef.current = null;
+        }
+        dispatch({ type: 'SET_SILENCE_WARNING', warning: false });
       });
 
       adapter.onFinal((turn) => {
         accumulatedSpeechRef.current = (accumulatedSpeechRef.current + ' ' + turn.text).trim();
         dispatch({ type: 'SET_INTERIM_TRANSCRIPT', text: accumulatedSpeechRef.current });
+        if (silenceWatchdogRef.current) {
+          clearTimeout(silenceWatchdogRef.current);
+          silenceWatchdogRef.current = null;
+        }
+        dispatch({ type: 'SET_SILENCE_WARNING', warning: false });
       });
 
       adapter.onError((err) => {
@@ -366,6 +409,30 @@ export const LiveRoomPage: React.FC = () => {
     }
   }, [context.state, audioLevel]);
 
+  // 10-Second Silence Watchdog: Alert if candidate does not speak 10s after interviewer finishes
+  useEffect(() => {
+    if (context.state === 'candidate_answering' || context.state === 'listening') {
+      if (silenceWatchdogRef.current) clearTimeout(silenceWatchdogRef.current);
+      silenceWatchdogRef.current = setTimeout(() => {
+        if (!accumulatedSpeechRef.current.trim() && audioLevel < 0.05) {
+          dispatch({
+            type: 'SET_SILENCE_WARNING',
+            warning: true,
+            reason: "We can't hear you. Check your microphone device or click Type Answer to respond without voice penalty.",
+          });
+        }
+      }, 10000);
+    } else {
+      if (silenceWatchdogRef.current) {
+        clearTimeout(silenceWatchdogRef.current);
+        silenceWatchdogRef.current = null;
+      }
+    }
+    return () => {
+      if (silenceWatchdogRef.current) clearTimeout(silenceWatchdogRef.current);
+    };
+  }, [context.state, audioLevel]);
+
   // Session Initialization / Resume on Mount
   useEffect(() => {
     const resumeKey = `prepsphere_resumable_${sessionId}`;
@@ -382,8 +449,8 @@ export const LiveRoomPage: React.FC = () => {
       } catch {}
     }
 
-    // Default initial turn (Turn 0)
-    const initialQ = SCRIPTED_QUESTIONS[0];
+    // Default initial turn (Turn 0) using tailored question
+    const initialQ = activeQuestions[0] || SCRIPTED_QUESTIONS[0];
     const initialText = initialQ.text;
     dispatch({
       type: 'INTERVIEWER_SPEAK_START',
@@ -398,7 +465,7 @@ export const LiveRoomPage: React.FC = () => {
         timestamp: new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' }),
       },
     ]);
-  }, [sessionId]);
+  }, [sessionId, activeQuestions]);
 
   // Server-Authoritative Speech Synthesis Effect: Runs strictly ONCE per turn_seq
   useEffect(() => {
@@ -512,6 +579,29 @@ export const LiveRoomPage: React.FC = () => {
     };
   }, [context.state, isMuted, permissionState, stream]);
 
+  const handleFinishAndGenerateReport = async () => {
+    ttsService.stop();
+    setIsProcessingAi(true);
+    try {
+      const planStr = localStorage.getItem(`prepsphere_plan_${sessionId}`) || localStorage.getItem('prepsphere_current_plan');
+      const plan = planStr ? JSON.parse(planStr) : undefined;
+      const report = await generateDynamicReport({
+        sessionId,
+        plan,
+        persona: interviewer,
+        turns: conversationTurns,
+        overallDurationMins: Math.max(1, Math.round(timerSeconds / 60)),
+        questions: activeQuestions,
+      });
+      navigate(`/app/reports/${report.id}`);
+    } catch (err) {
+      console.warn('Error generating dynamic report:', err);
+      navigate(`/app/reports/rep-${sessionId}`);
+    } finally {
+      setIsProcessingAi(false);
+    }
+  };
+
   // Candidate Submits an Answer -> Server Decides Follow-up vs Next Question
   const handleSubmitAnswer = async (text: string, adapter?: string, isTyped = false) => {
     if (!text.trim()) return;
@@ -526,12 +616,20 @@ export const LiveRoomPage: React.FC = () => {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (silenceWatchdogRef.current) {
+      clearTimeout(silenceWatchdogRef.current);
+      silenceWatchdogRef.current = null;
+    }
+    dispatch({ type: 'SET_SILENCE_WARNING', warning: false });
 
     const updatedTurns: TurnData[] = [
       ...conversationTurns,
       { role: 'candidate', text, timestamp: answerTimestamp, adapter, isTyped },
     ];
     setConversationTurns(updatedTurns);
+    try {
+      localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedTurns));
+    } catch {}
 
     try {
       const response = await callNextTurnApi({
@@ -540,6 +638,7 @@ export const LiveRoomPage: React.FC = () => {
         answerText: text,
         typed: true,
         elapsedSeconds: timerSeconds,
+        questions: activeQuestions,
       });
 
       setIsProcessingAi(false);
@@ -554,7 +653,7 @@ export const LiveRoomPage: React.FC = () => {
 
       if (response.action === 'wrap_up' || response.action === 'conclude_session') {
         setTimeout(() => {
-          navigate(`/app/reports/rep-101`);
+          handleFinishAndGenerateReport();
         }, 3500);
       }
     } catch (err) {
@@ -562,13 +661,13 @@ export const LiveRoomPage: React.FC = () => {
       setIsProcessingAi(false);
 
       // Deterministic progression fallback (never loops on current question)
-      const nextPos = Math.min(context.currentQuestionIndex + 1, SCRIPTED_QUESTIONS.length - 1);
-      const isWrapUp = context.currentQuestionIndex >= SCRIPTED_QUESTIONS.length - 1;
-      const nextQ = SCRIPTED_QUESTIONS[nextPos];
+      const nextPos = Math.min(context.currentQuestionIndex + 1, activeQuestions.length - 1);
+      const isWrapUp = context.currentQuestionIndex >= activeQuestions.length - 1;
+      const nextQ = activeQuestions[nextPos] || activeQuestions[0];
       const fallbackResponse: NextTurnResponse = {
         action: isWrapUp ? 'wrap_up' : 'next_question',
         spokenText: isWrapUp
-          ? 'Thank you for walking me through your architecture and reasoning. Let us wrap up here so you can review your feedback report.'
+          ? 'Thank you for walking me through your background and responses. That concludes our planned interview questions today. Let us wrap up so you can review your performance report.'
           : `Understood. Moving forward to our next question: ${nextQ.text}`,
         position: nextPos,
         turnSeq: context.turnSeq + 1,
@@ -579,19 +678,19 @@ export const LiveRoomPage: React.FC = () => {
 
       dispatch({ type: 'TURN_RESPONSE_RECEIVED', response: fallbackResponse });
       if (isWrapUp) {
-        setTimeout(() => navigate('/app/reports/rep-101'), 3500);
+        setTimeout(() => handleFinishAndGenerateReport(), 3500);
       }
     }
   };
 
   const handleNextQuestion = () => {
     ttsService.stop();
-    const isLast = context.currentQuestionIndex >= SCRIPTED_QUESTIONS.length - 1;
+    const isLast = context.currentQuestionIndex >= activeQuestions.length - 1;
     if (isLast) {
-      navigate('/app/reports/rep-101');
+      handleFinishAndGenerateReport();
     } else {
       const nextPos = context.currentQuestionIndex + 1;
-      const nextQ = SCRIPTED_QUESTIONS[nextPos];
+      const nextQ = activeQuestions[nextPos] || activeQuestions[0];
       const newTurnSeq = context.turnSeq + 1;
       const resp: NextTurnResponse = {
         action: 'next_question',
@@ -630,8 +729,9 @@ export const LiveRoomPage: React.FC = () => {
 
   const activeSpeechText =
     context.activeSpeechText ||
-    SCRIPTED_QUESTIONS[context.currentQuestionIndex]?.text ||
-    SCRIPTED_QUESTIONS[0].text;
+    activeQuestions[context.currentQuestionIndex]?.text ||
+    activeQuestions[0]?.text ||
+    '';
 
   return (
     <div className="flex-1 flex flex-col h-screen overflow-hidden text-txt">
@@ -665,7 +765,7 @@ export const LiveRoomPage: React.FC = () => {
           </div>
 
           <span className="text-xs font-mono text-txt-muted hidden md:inline">
-            Question {context.currentQuestionIndex + 1} of {SCRIPTED_QUESTIONS.length}
+            Question {context.currentQuestionIndex + 1} of {activeQuestions.length}
           </span>
         </div>
 
@@ -1023,7 +1123,7 @@ export const LiveRoomPage: React.FC = () => {
             <Button variant="ghost" onClick={() => setShowExitConfirm(false)}>
               Continue Interview
             </Button>
-            <Button variant="danger" onClick={() => navigate('/app/reports/rep-101')}>
+            <Button variant="danger" onClick={handleFinishAndGenerateReport}>
               End & View Report
             </Button>
           </div>

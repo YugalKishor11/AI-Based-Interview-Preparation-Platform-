@@ -103,24 +103,51 @@ export class SupabaseSessionsRepo implements SessionsRepo {
     } catch {
       const s = store.sessions.find((item) => item.id === id);
       if (s) return SessionSchema.parse(s);
+
+      // Check if plan exists in local storage
+      const storedPlanStr = typeof window !== 'undefined' ? localStorage.getItem(`prepsphere_plan_${id}`) : null;
+      if (storedPlanStr) {
+        try {
+          const plan = JSON.parse(storedPlanStr);
+          return SessionSchema.parse({
+            id,
+            title: `${plan.targetRole} (${plan.type})`,
+            type: plan.type,
+            personaId: 'p4',
+            score: 0,
+            durationMins: plan.durationMinutes || 30,
+            date: 'Today',
+            daysAgo: 0,
+            reportId: `rep-${id}`,
+            isDemo: Boolean(plan.isDemo),
+          });
+        } catch {}
+      }
+
       throw new Error(`Session ${id} not found`);
     }
   }
 
   async create(plan: InterviewPlan, personaId: string): Promise<Session> {
+    const newId = `s-${Date.now()}`;
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`prepsphere_plan_${newId}`, JSON.stringify(plan));
+      }
+    } catch {}
+
     if (!isSupabaseConfigured()) {
-      const newId = `s-${Date.now()}`;
       const newSession: Session = {
         id: newId,
         title: `${plan.targetRole} (${plan.type})`,
         type: plan.type,
         personaId,
-        score: 82,
+        score: 0,
         durationMins: plan.durationMinutes,
         date: 'Just now',
         daysAgo: 0,
         reportId: `rep-${newId}`,
-        isDemo: true,
+        isDemo: Boolean(plan.isDemo),
       };
       store.sessions.unshift(newSession);
       store.saveSessions();
@@ -130,25 +157,23 @@ export class SupabaseSessionsRepo implements SessionsRepo {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       // Create guest/demo session in store if unauthenticated
-      const newId = `s-${Date.now()}`;
       const newSession: Session = {
         id: newId,
         title: `${plan.targetRole} (${plan.type})`,
         type: plan.type,
         personaId,
-        score: 82,
+        score: 0,
         durationMins: plan.durationMinutes,
         date: 'Just now',
         daysAgo: 0,
         reportId: `rep-${newId}`,
-        isDemo: true,
+        isDemo: Boolean(plan.isDemo),
       };
       store.sessions.unshift(newSession);
       store.saveSessions();
       return SessionSchema.parse(newSession);
     }
 
-    const newId = `s-${Date.now()}`;
     const insertRow = {
       id: newId,
       user_id: user.id,
@@ -160,7 +185,7 @@ export class SupabaseSessionsRepo implements SessionsRepo {
       state: 'active',
       provider: 'supabase',
       demo_mode: false,
-      score: 82,
+      score: 0,
     };
 
     const { data, error } = await supabase

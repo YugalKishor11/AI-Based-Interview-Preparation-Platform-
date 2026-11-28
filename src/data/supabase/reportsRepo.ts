@@ -36,6 +36,18 @@ export function mapReportRow(row: any): Report {
 
 export class SupabaseReportsRepo implements ReportsRepo {
   async get(id: string): Promise<Report> {
+    // Check in-memory store or localStorage first for fast retrieval
+    if (store.reports[id]) {
+      return ReportSchema.parse(store.reports[id]);
+    }
+    const localStr = typeof window !== 'undefined' ? localStorage.getItem(`prepsphere_report_${id}`) : null;
+    if (localStr) {
+      try {
+        const parsed = JSON.parse(localStr);
+        return ReportSchema.parse(parsed);
+      } catch {}
+    }
+
     if (!isSupabaseConfigured()) {
       const rep = store.reports[id] || store.reports['rep-101'];
       return ReportSchema.parse(rep);

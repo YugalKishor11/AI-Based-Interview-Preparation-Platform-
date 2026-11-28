@@ -1,9 +1,10 @@
 import { Persona } from '../../data/contracts';
+import { groundAgainstText } from '../resumes/extractText';
 
 const STORAGE_KEY_GEMINI = 'prepsphere_gemini_api_key';
 const STORAGE_KEY_MODEL = 'prepsphere_gemini_model';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 
 function createTimeoutSignal(ms: number): AbortSignal | undefined {
   if (typeof AbortController === 'undefined') return undefined;
@@ -46,7 +47,12 @@ export function setGeminiApiKey(key: string): void {
 
 export function getGeminiModel(): string {
   const localModel = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY_MODEL) : null;
-  return (localModel || import.meta.env.VITE_GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const chosen = (localModel || import.meta.env.VITE_GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  // Automatically map high-demand 503 model to resilient flash-lite
+  if (chosen === 'gemini-3.8-flash') {
+    return 'gemini-flash-lite-latest';
+  }
+  return chosen;
 }
 
 export function setGeminiModel(model: string): void {
@@ -278,6 +284,85 @@ Analyze the answer rigorously. Return valid JSON only with this exact structure:
     } catch {
       return this.fallbackDrillEvaluation(params);
     }
+  }
+
+  /**
+   * Extracts candidate technical & professional capabilities grounded in source document text
+   */
+  public async extractResumeCapabilities(text: string, fileName = 'resume.pdf'): Promise<{
+    name: string;
+    email?: string;
+    skills: string[];
+    roles: string[];
+    projects: string[];
+    professionFamily?: string;
+    summary: string;
+  }> {
+    const key = getGeminiApiKey();
+    const model = getGeminiModel();
+
+    if (!key) {
+      throw new Error('Gemini API key is required for real AI resume extraction.');
+    }
+
+    const prompt = `
+Extract candidate capabilities from this resume document:
+"""
+${text.substring(0, 4500)}
+"""
+
+Return a strictly formatted JSON object matching this structure:
+{
+  "name": "Candidate full name if found, otherwise 'Candidate'",
+  "email": "Candidate email if found in document, otherwise null",
+  "skills": ["Array of 4-12 technical skills, frameworks, tools, or domain competencies explicitly mentioned in text"],
+  "roles": ["Array of 1-3 job titles or seniority levels from text"],
+  "projects": ["Array of 2-3 specific initiatives, systems, or achievements from text"],
+  "professionFamily": "one of: software, data_ml, product, design, marketing, sales, finance, hr, operations, customer_support, healthcare, teaching, legal, general",
+  "summary": "2-3 sentence neutral objective summary of candidate background."
+}
+
+CRITICAL: Every extracted skill must be explicitly found in the document text. Do not invent any skill.
+`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+          maxOutputTokens: 600,
+        },
+      }),
+      signal: createTimeoutSignal(15000),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini resume extraction failed (${response.status}): ${errText}`);
+    }
+
+    const resJson = await response.json();
+    const parts = resJson.candidates?.[0]?.content?.parts || [];
+    const textPart = parts.find((p: { text?: string; thought?: boolean }) => Boolean(p.text && !p.thought)) || parts[0];
+    const rawJson = textPart?.text || '{}';
+    const parsed = JSON.parse(rawJson);
+
+    const rawSkills: string[] = Array.isArray(parsed.skills) ? parsed.skills : [];
+    const groundedSkills = groundAgainstText(rawSkills, text);
+
+    return {
+      name: parsed.name || 'Candidate',
+      email: parsed.email || undefined,
+      skills: groundedSkills.length > 0 ? groundedSkills : rawSkills.slice(0, 5),
+      roles: Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : ['Software Engineer'],
+      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+      professionFamily: parsed.professionFamily || 'software',
+      summary: parsed.summary || `Extracted profile from ${fileName}`,
+    };
   }
 
   // Adaptive Fallbacks when API key is not yet set

@@ -10,6 +10,7 @@ import { useGlobalHotkeys } from '../../shared/hooks/useHotkeys';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../shared/ui/Dialog';
 import { Kbd } from '../../shared/ui/Kbd';
 import { SessionExpiredDialog } from '../../shared/auth/SessionExpiredDialog';
+import { SystemFallbackBanner } from '../../shared/ui/SystemFallbackBanner';
 
 export const AppLayout: React.FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
@@ -24,6 +25,9 @@ export const AppLayout: React.FC = () => {
 
   return (
     <div className="app-layout">
+      {/* Global Mock/Demo Fallback Warning Banner */}
+      <SystemFallbackBanner />
+
       {/* Skip to Main Content Link for A11y */}
       <a
         href="#main-content"

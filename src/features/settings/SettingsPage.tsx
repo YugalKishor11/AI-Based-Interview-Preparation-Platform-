@@ -621,6 +621,18 @@ export const SettingsPage: React.FC = () => {
             <Activity className="w-3.5 h-3.5 text-primary mr-1" /> Launch Voice Check
           </Link>
         </div>
+
+        <div className="pt-3 border-t border-border/15 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <span className="font-semibold text-txt block">Runtime Truth & Forensic Diagnostics Panel</span>
+            <p className="text-txt-muted text-[11px]">
+              Inspect live data source, Supabase host, Edge Functions reachability, Storage probes, and failed network logs (Ctrl+Shift+D).
+            </p>
+          </div>
+          <Link to="/app/settings/diagnostics" className="btn btn-secondary text-xs py-1.5 px-3">
+            <Activity className="w-3.5 h-3.5 text-secondary mr-1" /> Open Truth Panel
+          </Link>
+        </div>
       </GlassCard>
 
       {/* 6. Privacy, Data Retention & Erasure (GDPR Non-Negotiable) */}

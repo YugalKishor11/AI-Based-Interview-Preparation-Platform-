@@ -140,6 +140,11 @@ export class MockSessionsRepo implements SessionsRepo {
   async create(plan: InterviewPlan, personaId: string): Promise<Session> {
     await delay(320);
     const newId = `s-${Date.now()}`;
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`prepsphere_plan_${newId}`, JSON.stringify(plan));
+      }
+    } catch {}
     const newSession: Session = {
       id: newId,
       title: `${plan.targetRole} (${plan.type})`,
@@ -150,7 +155,7 @@ export class MockSessionsRepo implements SessionsRepo {
       date: 'Just now',
       daysAgo: 0,
       reportId: `rep-${newId}`,
-      isDemo: true,
+      isDemo: Boolean(plan.isDemo),
     };
     store.sessions.unshift(newSession);
     store.saveSessions();

@@ -4,6 +4,8 @@
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { callFn } from '../supabase/callFn';
 import { ParseResumeResponse, ParseResumeResponseSchema } from '../contracts';
+import { extractDocumentText, EmptyTextLayerError } from '../../shared/resumes/extractText';
+import { geminiService, isGeminiConfigured } from '../../shared/ai/geminiService';
 
 export interface ResumeUploadOptions {
   onProgress?: (percentage: number) => void;
@@ -194,13 +196,50 @@ export class ResumeService {
         );
       }
 
-      // If backend function is completely unconfigured or offline, extract client-side text if .txt
+      // If Edge Function failed or is unreachable, extract text and invoke client Gemini engine
+      if (isGeminiConfigured()) {
+        try {
+          const { text: docText, wordCount } = extractDocumentText({
+            fileName: file.name,
+            base64Content,
+          });
+
+          onProgress?.(85);
+          const aiExtracted = await geminiService.extractResumeCapabilities(docText, file.name);
+          onProgress?.(100);
+
+          return {
+            name: aiExtracted.name,
+            email: aiExtracted.email,
+            fileName: file.name,
+            fileSize: file.size,
+            storagePath,
+            signedUrl,
+            summary: aiExtracted.summary,
+            skills: aiExtracted.skills,
+            roles: aiExtracted.roles,
+            projects: aiExtracted.projects,
+            technologies: aiExtracted.skills,
+            rawTextHash: `h_${docText.length}`,
+            rawWordCount: wordCount,
+            parsedAt: new Date().toLocaleTimeString(),
+            isDemo: false,
+          };
+        } catch (geminiErr: any) {
+          if (geminiErr instanceof EmptyTextLayerError) {
+            throw geminiErr;
+          }
+          console.warn('Client Gemini resume fallback failed:', geminiErr);
+        }
+      }
+
+      // If backend function is completely unconfigured and .txt, extract plain text directly
       if (!isSupabaseConfigured() && file.name.endsWith('.txt')) {
         const text = atob(base64Content);
         return this.parseDirectText(text, file.name);
       }
 
-      // NEVER silently fall back to fake demo data!
+      // Throw explicit error rather than silently returning mock data
       throw new ResumeParseError(
         err?.message || 'Resume parsing failed. Please check the document or paste text directly.'
       );
@@ -253,30 +292,28 @@ export class ResumeService {
         isDemo: false,
       };
     } catch {
-      // Local grounding parse when edge function is unavailable
-      const words = cleanText.split(/\s+/).filter(Boolean);
-      // Scan common engineering keywords present in the text
-      const candidateSkills = [
-        'React', 'TypeScript', 'Node.js', 'Python', 'Go', 'Java', 'C++',
-        'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Kafka', 'GraphQL',
-        'Docker', 'Kubernetes', 'AWS', 'GCP', 'Azure', 'System Design', 'Microservices'
-      ].filter((s) => cleanText.toLowerCase().includes(s.toLowerCase()));
+      // Direct real AI extraction from pasted text
+      if (isGeminiConfigured()) {
+        const aiExtracted = await geminiService.extractResumeCapabilities(cleanText, fileName);
+        return {
+          name: aiExtracted.name,
+          email: aiExtracted.email,
+          fileName,
+          fileSize: cleanText.length,
+          storagePath: `pasted/${Date.now()}`,
+          summary: aiExtracted.summary,
+          skills: aiExtracted.skills,
+          roles: aiExtracted.roles,
+          projects: aiExtracted.projects,
+          technologies: aiExtracted.skills,
+          rawTextHash: `h_${cleanText.length}`,
+          rawWordCount: cleanText.split(/\s+/).length,
+          parsedAt: new Date().toLocaleTimeString(),
+          isDemo: false,
+        };
+      }
 
-      return {
-        name: words.slice(0, 2).join(' ') || 'Candidate',
-        fileName,
-        fileSize: cleanText.length,
-        storagePath: `local/${Date.now()}`,
-        summary: `Extracted profile with ${candidateSkills.length} verified technologies.`,
-        skills: candidateSkills,
-        roles: ['Software Engineer'],
-        projects: [],
-        technologies: candidateSkills,
-        rawTextHash: `h_${cleanText.length}`,
-        rawWordCount: words.length,
-        parsedAt: new Date().toLocaleTimeString(),
-        isDemo: false,
-      };
+      throw new ResumeParseError('Resume parsing failed: no active AI model available to extract capabilities.');
     }
   }
 }

@@ -11,6 +11,8 @@ import { useMicStream } from '../../shared/hooks/useMicStream';
 import { useAudioLevel } from '../../shared/hooks/useAudioLevel';
 import { soundManager } from '../../shared/audio/audioHelpers';
 import { createSttAdapter, SttAdapter } from '../../shared/audio/stt';
+import { sessionsRepo } from '../../data';
+import { InterviewPlan } from '../../data/contracts';
 import {
   Mic,
   MicOff,
@@ -162,9 +164,47 @@ export const DeviceCheckPage: React.FC = () => {
   }, []);
 
   const isReady = permissionState === 'granted' && speakerTested;
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
+
+  const startSession = async () => {
+    if (isCreatingSession) return;
+    setIsCreatingSession(true);
+    try {
+      let plan: InterviewPlan = {
+        type: 'technical',
+        targetRole: 'Staff Software Engineer',
+        experienceLevel: 'Senior',
+        difficulty: 'Medium',
+        durationMinutes: 30,
+        questionCount: 5,
+        language: 'English',
+        estimatedCredits: 15,
+        isDemo: false,
+      };
+
+      const storedPlan = localStorage.getItem('prepsphere_current_plan');
+      if (storedPlan) {
+        try {
+          const parsed = JSON.parse(storedPlan);
+          plan = { ...plan, ...parsed };
+        } catch {}
+      }
+
+      const session = await sessionsRepo.create(plan, personaId);
+      localStorage.setItem('prepsphere_active_session_id', session.id);
+      localStorage.setItem(`prepsphere_plan_${session.id}`, JSON.stringify(plan));
+      navigate(`/app/interview/${session.id}/live?personaId=${personaId}`);
+    } catch (err) {
+      console.error('Failed to create session, navigating to new session room:', err);
+      const fallbackId = `s-${Date.now()}`;
+      navigate(`/app/interview/${fallbackId}/live?personaId=${personaId}`);
+    } finally {
+      setIsCreatingSession(false);
+    }
+  };
 
   const handleLaunchLive = () => {
-    navigate(`/app/interview/live-101/live?personaId=${personaId}`);
+    startSession();
   };
 
   return (
@@ -186,7 +226,7 @@ export const DeviceCheckPage: React.FC = () => {
       {permissionState === 'denied' && (
         <PermissionDeniedGuide
           onRetry={requestPermission}
-          onUseTyped={() => navigate(`/app/interview/live-101/live?personaId=${personaId}`)}
+          onUseTyped={startSession}
         />
       )}
 
@@ -472,7 +512,7 @@ export const DeviceCheckPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => navigate(`/app/interview/live-101/live?personaId=${personaId}`)}
+              onClick={startSession}
               className="w-full text-center text-xs text-txt-muted hover:text-txt py-1"
             >
               Skip device test & continue with typed answers

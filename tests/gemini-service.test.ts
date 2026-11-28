@@ -37,15 +37,15 @@ describe('Gemini AI Service & Voice Agent Suite', () => {
       expect(res.message).toContain('No Gemini API key');
     });
 
-    it('defaults to Gemini 3.8 Flash model and allows custom model configuration', () => {
-      expect(getGeminiModel()).toBe('gemini-3.8-flash');
-      expect(geminiService.getModel()).toBe('gemini-3.8-flash');
+    it('defaults to Gemini model and allows custom model configuration', () => {
+      expect(getGeminiModel()).toBe('gemini-flash-lite-latest');
+      expect(geminiService.getModel()).toBe('gemini-flash-lite-latest');
 
       setGeminiModel('gemini-3.8-pro');
       expect(getGeminiModel()).toBe('gemini-3.8-pro');
 
       setGeminiModel('');
-      expect(getGeminiModel()).toBe('gemini-3.8-flash');
+      expect(getGeminiModel()).toBe('gemini-flash-lite-latest');
     });
   });
 
