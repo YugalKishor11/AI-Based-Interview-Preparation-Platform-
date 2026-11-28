@@ -4,14 +4,20 @@ import { Profile } from '../contracts';
 import { ProfileRow } from './types';
 import { mapAuthError } from '../../shared/auth/authErrorMapper';
 
+import { store } from '../mock';
+
 export function mapProfileRowToProfile(row: Partial<ProfileRow>, fallbackEmail = '', isDemo = false): Profile {
+  const targetRoles = (row as { target_roles?: string[] }).target_roles;
+  const targetRole = row.target_role || (Array.isArray(targetRoles) && targetRoles[0]) || 'Staff Software Engineer';
+  const targetLevel = row.target_level || (row as { career_goal?: string }).career_goal || 'Staff';
+
   return {
     id: row.id || 'u-default',
     name: (row as { display_name?: string }).display_name || row.name || (fallbackEmail ? fallbackEmail.split('@')[0] : 'Candidate'),
     email: row.email || fallbackEmail,
-    targetRole: row.target_role || 'Staff Software Engineer',
-    targetLevel: row.target_level || 'Staff',
-    streakDays: row.streak_days || 0,
+    targetRole,
+    targetLevel,
+    streakDays: typeof row.streak_days === 'number' ? row.streak_days : 0,
     credits: typeof row.credits === 'number' ? row.credits : 120,
     joinedDate: row.joined_date || 'November 2026',
     avatarUrl: row.avatar_url || undefined,

@@ -21,6 +21,8 @@ const REQUIRED_SCHEMAS = [
   'ConsentSchema',
   'SessionTokenRequestSchema',
   'SessionTokenResponseSchema',
+  'SttTokenRequestSchema',
+  'SttTokenResponseSchema',
   'PlanInterviewRequestSchema',
   'PlanInterviewResponseSchema',
   'NextTurnRequestSchema',

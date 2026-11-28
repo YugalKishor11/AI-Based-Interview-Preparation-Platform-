@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { GlassCard } from '../../shared/ui/GlassCard';
 import { Button } from '../../shared/ui/Button';
 import { Badge } from '../../shared/ui/Badge';
@@ -36,6 +36,7 @@ import {
   KeyRound,
   RefreshCw,
   Bot,
+  Activity,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../shared/ui/Dialog';
 
@@ -607,6 +608,18 @@ export const SettingsPage: React.FC = () => {
             </p>
           </div>
           <Switch checked={uiSounds} onCheckedChange={handleToggleSound} />
+        </div>
+
+        <div className="pt-3 border-t border-border/15 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <span className="font-semibold text-txt block">Full Voice Stack & Hardware Diagnostic</span>
+            <p className="text-txt-muted text-[11px]">
+              Run the 12-point sequential diagnostic: WebAudio, STUN ICE reachability, speaker test tone, mic latency & LLM health.
+            </p>
+          </div>
+          <Link to="/app/settings/voice-check" className="btn btn-secondary text-xs py-1.5 px-3">
+            <Activity className="w-3.5 h-3.5 text-primary mr-1" /> Launch Voice Check
+          </Link>
         </div>
       </GlassCard>
 

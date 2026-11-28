@@ -9,6 +9,9 @@ import { GlassCard } from '../../shared/ui/GlassCard';
 import { Badge } from '../../shared/ui/Badge';
 import { Button } from '../../shared/ui/Button';
 import { CodePanel } from './CodePanel';
+import { CaptionBar } from './CaptionBar';
+import { TranscriptTurn, TurnData } from './TranscriptTurn';
+import { createSttAdapter, SttAdapter, SttOptions } from '../../shared/audio/stt';
 import { useMicStream } from '../../shared/hooks/useMicStream';
 import { useAudioLevel } from '../../shared/hooks/useAudioLevel';
 import { SEED_PERSONAS } from '../../data/mock/seed';
@@ -221,9 +224,25 @@ export const LiveRoomPage: React.FC = () => {
   const interviewer = SEED_PERSONAS.find((p) => p.id === selectedPersonaId) || SEED_PERSONAS[3];
   const voiceConfig = getVoiceConfig(selectedPersonaId);
 
-  // Audio pipeline
-  const { analyserNode, requestPermission, stop } = useMicStream(true);
+  // Audio pipeline & STT
+  const {
+    stream,
+    analyserNode,
+    permissionState,
+    errorMessage: micErrorMessage,
+    requestPermission,
+    stop: stopMic,
+    isMuted,
+    toggleMute,
+    resumeAudioContext,
+  } = useMicStream(true);
   const audioLevel = useAudioLevel(analyserNode);
+
+  const sttAdapterRef = useRef<SttAdapter | null>(null);
+  const sttOptionsRef = useRef<SttOptions | null>(null);
+  const accumulatedSpeechRef = useRef<string>('');
+  const silenceTimerRef = useRef<any>(null);
+  const isCandidateSpeakingRef = useRef<boolean>(false);
 
   // Room state
   const [typedAnswer, setTypedAnswer] = useState('');
@@ -236,8 +255,56 @@ export const LiveRoomPage: React.FC = () => {
 
   // Speech Guards & Turn State
   const spokenTurnSeqsRef = useRef<Set<number>>(new Set());
-  const [conversationTurns, setConversationTurns] = useState<ConversationTurn[]>([]);
+  const [conversationTurns, setConversationTurns] = useState<TurnData[]>([]);
   const isGeminiLive = isGeminiConfigured();
+
+  // STT Adapter Initialization effect (Deepgram Nova-3 / Sarvam / Browser Recognition)
+  useEffect(() => {
+    let mounted = true;
+    createSttAdapter('en').then(({ adapter, options }) => {
+      if (!mounted) return;
+      sttAdapterRef.current = adapter;
+      sttOptionsRef.current = options;
+      dispatch({ type: 'SET_STT_ADAPTER_NAME', name: adapter.getName() });
+
+      adapter.onPartial((partialText) => {
+        accumulatedSpeechRef.current = partialText;
+        dispatch({ type: 'SET_INTERIM_TRANSCRIPT', text: partialText });
+        if (silenceTimerRef.current) {
+          clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+      });
+
+      adapter.onFinal((turn) => {
+        accumulatedSpeechRef.current = (accumulatedSpeechRef.current + ' ' + turn.text).trim();
+        dispatch({ type: 'SET_INTERIM_TRANSCRIPT', text: accumulatedSpeechRef.current });
+      });
+
+      adapter.onError((err) => {
+        console.warn('STT adapter error:', err);
+        dispatch({ type: 'MIC_STATE_CHANGE', micState: 'error', errorMessage: err });
+      });
+
+      adapter.onState((sttState) => {
+        if (sttState === 'listening') {
+          dispatch({ type: 'MIC_STATE_CHANGE', micState: 'listening' });
+        } else if (sttState === 'error') {
+          dispatch({ type: 'MIC_STATE_CHANGE', micState: 'error' });
+        } else if (sttState === 'inactive' && !isCandidateSpeakingRef.current) {
+          dispatch({ type: 'MIC_STATE_CHANGE', micState: 'off' });
+        }
+      });
+    });
+
+    return () => {
+      mounted = false;
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      if (sttAdapterRef.current) {
+        sttAdapterRef.current.stop();
+      }
+    };
+  }, []);
 
   // Voice change handler (does NOT restart the interview turn or reset state)
   const handleVoiceChange = (newPersonaId: string) => {
@@ -368,19 +435,72 @@ export const LiveRoomPage: React.FC = () => {
     };
   }, [context.state, context.turnSeq, context.activeSpeechText, voiceConfig.id]);
 
+  // Candidate speech start & finish controls
+  const handleStartCandidateSpeech = async () => {
+    await resumeAudioContext();
+    if (permissionState !== 'granted') {
+      await requestPermission();
+    }
+    isCandidateSpeakingRef.current = true;
+    accumulatedSpeechRef.current = '';
+    dispatch({ type: 'CANDIDATE_START_ANSWER' });
+    dispatch({ type: 'MIC_STATE_CHANGE', micState: isMuted ? 'muted' : 'listening' });
+
+    if (stream && sttAdapterRef.current) {
+      try {
+        await sttAdapterRef.current.start(stream, sttOptionsRef.current || undefined);
+      } catch (err) {
+        console.warn('Failed to start STT adapter:', err);
+      }
+    }
+
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      if (!accumulatedSpeechRef.current.trim()) {
+        dispatch({
+          type: 'SET_SILENCE_WARNING',
+          warning: true,
+          reason: 'No speech detected after 5 seconds. Check microphone permissions or input volume, or click Type Answer to reply without voice penalty.',
+        });
+      }
+    }, 5000);
+  };
+
+  const handleFinishCandidateSpeech = () => {
+    isCandidateSpeakingRef.current = false;
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (sttAdapterRef.current) {
+      sttAdapterRef.current.stop();
+    }
+    dispatch({ type: 'MIC_STATE_CHANGE', micState: 'off' });
+
+    const spoken = accumulatedSpeechRef.current.trim();
+    if (spoken) {
+      handleSubmitAnswer(spoken, sttAdapterRef.current?.getName() || 'Browser Recognition', false);
+    } else {
+      setShowTypeModal(true);
+    }
+  };
+
   // Spacebar push-to-talk handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
-        if (context.state === 'listening') {
+      if (e.code === 'Space' && (e.target as HTMLElement).tagName !== 'TEXTAREA' && (e.target as HTMLElement).tagName !== 'INPUT') {
+        if (context.state === 'listening' && !isCandidateSpeakingRef.current) {
           e.preventDefault();
-          dispatch({ type: 'CANDIDATE_START_ANSWER' });
+          handleStartCandidateSpeech();
         }
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && context.state === 'candidate_answering') {
-        e.preventDefault();
+      if (e.code === 'Space' && (e.target as HTMLElement).tagName !== 'TEXTAREA' && (e.target as HTMLElement).tagName !== 'INPUT') {
+        if (context.state === 'candidate_answering' && isCandidateSpeakingRef.current) {
+          e.preventDefault();
+          handleFinishCandidateSpeech();
+        }
       }
     };
 
@@ -390,21 +510,26 @@ export const LiveRoomPage: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [context.state]);
+  }, [context.state, isMuted, permissionState, stream]);
 
   // Candidate Submits an Answer -> Server Decides Follow-up vs Next Question
-  const handleSubmitAnswer = async (text: string) => {
+  const handleSubmitAnswer = async (text: string, adapter?: string, isTyped = false) => {
     if (!text.trim()) return;
     const answerTimestamp = new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' });
 
-    dispatch({ type: 'CANDIDATE_SUBMIT_ANSWER', text });
+    dispatch({ type: 'CANDIDATE_SUBMIT_ANSWER', text, adapter });
     setTypedAnswer('');
     setShowTypeModal(false);
     setIsProcessingAi(true);
+    accumulatedSpeechRef.current = '';
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
 
-    const updatedTurns: ConversationTurn[] = [
+    const updatedTurns: TurnData[] = [
       ...conversationTurns,
-      { role: 'candidate', text, timestamp: answerTimestamp },
+      { role: 'candidate', text, timestamp: answerTimestamp, adapter, isTyped },
     ];
     setConversationTurns(updatedTurns);
 
@@ -574,6 +699,34 @@ export const LiveRoomPage: React.FC = () => {
         </div>
       )}
 
+      {/* 5-Second Silence / No Speech Detected Banner (Prompt 6.1 Part C) */}
+      {context.silenceWarning && (
+        <div
+          role="alert"
+          className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 flex items-center justify-between shrink-0"
+          data-testid="silence-warning-banner"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              {context.silenceReason ||
+                'No speech detected after 5 seconds. Check microphone permissions or input volume, or click Type Answer to reply without voice penalty.'}
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              dispatch({ type: 'SET_SILENCE_WARNING', warning: false });
+              setShowTypeModal(true);
+            }}
+            className="text-[11px] py-1 px-2.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40"
+          >
+            <Keyboard className="w-3.5 h-3.5 mr-1" /> Type Answer
+          </Button>
+        </div>
+      )}
+
       {/* Voice Degraded / Typed Fallback Banner (Prompt 6.1) */}
       {voiceDegraded && (
         <div className="bg-primary/15 border-b border-primary/30 px-4 py-1.5 text-xs text-txt flex items-center justify-between shrink-0">
@@ -630,35 +783,14 @@ export const LiveRoomPage: React.FC = () => {
           </div>
 
           {/* Real-time Subtitles / Live Captions */}
-          <div
-            aria-live="polite"
-            className="w-full max-w-xl p-3.5 rounded-xl bg-black/40 border border-white/10 text-center text-xs text-txt-2 backdrop-blur-md mb-20 lg:mb-16"
-          >
-            <span className="text-txt-muted text-[10px] uppercase font-bold block mb-1">
-              {context.state === 'interviewer_speaking'
-                ? `${interviewer.name} Speaking (Voice Synthesized)`
-                : 'Closed Captions'}
-            </span>
-            {context.state === 'interviewer_speaking' && (
-              <p className="italic text-txt leading-relaxed">"{activeSpeechText}"</p>
-            )}
-            {context.state === 'candidate_answering' && (
-              <p className="text-emerald-400 font-semibold animate-pulse">
-                Speaking... Hold Spacebar or click "Type Answer" to submit response
-              </p>
-            )}
-            {context.state === 'listening' && (
-              <p className="text-txt-muted">
-                Listening... (Click "Type / Dictate Answer" or speak to reply to {interviewer.name.split(' ')[0]})
-              </p>
-            )}
-            {(context.state === 'processing' || isProcessingAi) && (
-              <p className="text-primary font-semibold flex items-center justify-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                Gemini Agent evaluating your response & formulating next question...
-              </p>
-            )}
-          </div>
+          <CaptionBar
+            state={context.state}
+            interviewerName={interviewer.name}
+            activeSpeechText={activeSpeechText}
+            interimTranscript={context.interimCandidateTranscript}
+            sttAdapterName={context.sttAdapterName}
+            isProcessingAi={isProcessingAi}
+          />
         </div>
 
         {/* Side Column: Transcript & Live Dialogue */}
@@ -708,26 +840,7 @@ export const LiveRoomPage: React.FC = () => {
                   </div>
                 ) : (
                   conversationTurns.map((turn, i) => (
-                    <div
-                      key={i}
-                      className={`p-3 rounded-xl border space-y-1 ${
-                        turn.role === 'interviewer'
-                          ? 'bg-surface/90 border-primary/30 text-left'
-                          : 'bg-elevated/90 border-emerald-500/30 text-left'
-                      }`}
-                    >
-                      <div className="flex justify-between text-[10px]">
-                        <span
-                          className={`font-bold uppercase ${
-                            turn.role === 'interviewer' ? 'text-primary' : 'text-emerald-400'
-                          }`}
-                        >
-                          {turn.role === 'interviewer' ? `${interviewer.name} (Virtual AI)` : 'Candidate'}
-                        </span>
-                        <span className="font-mono text-txt-muted">{turn.timestamp}</span>
-                      </div>
-                      <p className="text-txt-2 leading-relaxed">{turn.text}</p>
-                    </div>
+                    <TranscriptTurn key={i} turn={turn} interviewerName={interviewer.name} />
                   ))
                 )}
               </div>
@@ -738,25 +851,89 @@ export const LiveRoomPage: React.FC = () => {
 
       {/* Floating Room Dock */}
       <div className="room-dock">
-        {/* Mic Control */}
+        {/* Mic Control with Visible States: off, requesting, listening, muted, error */}
         <button
           type="button"
           onClick={() => {
-            if (context.state === 'listening') {
-              dispatch({ type: 'CANDIDATE_START_ANSWER' });
-            } else if (context.state === 'candidate_answering') {
-              setShowTypeModal(true);
+            if (context.state === 'candidate_answering') {
+              handleFinishCandidateSpeech();
+            } else if (context.state === 'listening' || context.state === 'ready') {
+              handleStartCandidateSpeech();
             }
           }}
-          className={`p-3 rounded-2xl border transition-all ${
-            context.state === 'candidate_answering'
-              ? 'bg-emerald-500 text-black border-emerald-400 shadow-lg scale-105'
-              : 'bg-surface hover:bg-elevated border-border/20 text-txt'
+          aria-pressed={context.micState === 'listening'}
+          aria-label={
+            context.micState === 'listening'
+              ? 'Microphone listening. Click to finish and submit answer.'
+              : context.micState === 'muted'
+              ? 'Microphone muted. Click to unmute.'
+              : context.micState === 'requesting'
+              ? 'Connecting microphone...'
+              : context.micState === 'error'
+              ? 'Microphone error. Click to retry.'
+              : 'Start speaking answer (or hold Spacebar)'
+          }
+          className={`px-4 py-3 rounded-2xl border transition-all flex items-center gap-2 ${
+            context.micState === 'listening'
+              ? 'bg-emerald-500 text-black border-emerald-400 shadow-lg shadow-emerald-500/25 scale-105 font-bold'
+              : context.micState === 'muted'
+              ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
+              : context.micState === 'requesting'
+              ? 'bg-primary/20 border-primary text-primary font-semibold'
+              : context.micState === 'error'
+              ? 'bg-danger/20 border-danger text-danger font-semibold'
+              : 'bg-surface hover:bg-elevated border-border/20 text-txt font-semibold'
           }`}
-          title={context.state === 'candidate_answering' ? 'Click to finalize answer' : 'Click or hold Spacebar to speak'}
+          title={
+            context.micState === 'listening'
+              ? 'Click to finish speaking (or release Spacebar)'
+              : 'Click or hold Spacebar to speak'
+          }
+          data-testid="mic-control-button"
         >
-          <Mic className="w-5 h-5" />
+          {context.micState === 'listening' ? (
+            <>
+              <Mic className="w-5 h-5 animate-pulse text-black" />
+              <span className="text-xs">Listening... (Click to finish)</span>
+            </>
+          ) : context.micState === 'muted' ? (
+            <>
+              <MicOff className="w-5 h-5 text-amber-400" />
+              <span className="text-xs">Muted</span>
+            </>
+          ) : context.micState === 'requesting' ? (
+            <>
+              <Mic className="w-5 h-5 animate-spin text-primary" />
+              <span className="text-xs">Connecting...</span>
+            </>
+          ) : context.micState === 'error' ? (
+            <>
+              <AlertTriangle className="w-5 h-5 text-danger" />
+              <span className="text-xs">Mic Error</span>
+            </>
+          ) : (
+            <>
+              <Mic className="w-5 h-5" />
+              <span className="text-xs hidden sm:inline">Speak Answer</span>
+            </>
+          )}
         </button>
+
+        {/* Mute Toggle Button */}
+        {context.state === 'candidate_answering' && (
+          <button
+            type="button"
+            onClick={toggleMute}
+            className={`p-3 rounded-2xl border transition-colors ${
+              isMuted
+                ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                : 'bg-surface hover:bg-elevated border-border/20 text-txt'
+            }`}
+            title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+          >
+            {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          </button>
+        )}
 
         {/* Text Input Trigger */}
         <button

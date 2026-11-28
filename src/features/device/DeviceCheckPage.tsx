@@ -10,6 +10,7 @@ import { PermissionDeniedGuide } from '../../shared/ui/SystemStates';
 import { useMicStream } from '../../shared/hooks/useMicStream';
 import { useAudioLevel } from '../../shared/hooks/useAudioLevel';
 import { soundManager } from '../../shared/audio/audioHelpers';
+import { createSttAdapter, SttAdapter } from '../../shared/audio/stt';
 import {
   Mic,
   MicOff,
@@ -52,6 +53,15 @@ export const DeviceCheckPage: React.FC = () => {
 
   // Audio output test state
   const [speakerTested, setSpeakerTested] = useState(false);
+
+  // Voice Self-Test State (Prompt 6.1 Part C)
+  const [isVoiceTesting, setIsVoiceTesting] = useState(false);
+  const [voiceTestSeconds, setVoiceTestSeconds] = useState(5);
+  const [voiceTestTranscript, setVoiceTestTranscript] = useState('');
+  const [voiceTested, setVoiceTested] = useState(false);
+  const [sttAdapterName, setSttAdapterName] = useState('Browser Recognition');
+  const sttAdapterRef = useRef<SttAdapter | null>(null);
+  const voiceCountdownRef = useRef<any>(null);
 
   // Connection latency simulation
   const [latencyMs, setLatencyMs] = useState<number>(24);
@@ -100,6 +110,56 @@ export const DeviceCheckPage: React.FC = () => {
     soundManager.playTestTone(600);
     setSpeakerTested(true);
   };
+
+  const startVoiceSelfTest = async () => {
+    if (!stream) {
+      await requestPermission();
+      return;
+    }
+
+    setIsVoiceTesting(true);
+    setVoiceTestSeconds(5);
+    setVoiceTestTranscript('');
+
+    try {
+      const { adapter, options } = await createSttAdapter('en');
+      sttAdapterRef.current = adapter;
+      setSttAdapterName(adapter.getName());
+
+      adapter.onPartial((text) => setVoiceTestTranscript(text));
+      adapter.onFinal((turn) => {
+        setVoiceTestTranscript((prev) => (prev + ' ' + turn.text).trim());
+      });
+
+      await adapter.start(stream, options);
+
+      let timeLeft = 5;
+      if (voiceCountdownRef.current) clearInterval(voiceCountdownRef.current);
+      voiceCountdownRef.current = setInterval(() => {
+        timeLeft -= 1;
+        setVoiceTestSeconds(timeLeft);
+        if (timeLeft <= 0) {
+          clearInterval(voiceCountdownRef.current);
+          if (sttAdapterRef.current) {
+            sttAdapterRef.current.stop();
+          }
+          setIsVoiceTesting(false);
+          setVoiceTested(true);
+          soundManager.playSuccess();
+        }
+      }, 1000);
+    } catch (e) {
+      console.warn('Voice self-test error:', e);
+      setIsVoiceTesting(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (voiceCountdownRef.current) clearInterval(voiceCountdownRef.current);
+      if (sttAdapterRef.current) sttAdapterRef.current.stop();
+    };
+  }, []);
 
   const isReady = permissionState === 'granted' && speakerTested;
 
@@ -233,6 +293,82 @@ export const DeviceCheckPage: React.FC = () => {
             )}
           </GlassCard>
 
+          {/* Voice Self-Test Card (Prompt 6.1 Part C) */}
+          <GlassCard tier="gcard" className="p-6 border border-white/15 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                  <Mic className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-head font-bold text-sm text-txt">Voice & Speech Recognition</h3>
+                    <Badge variant="ai" className="text-[10px] py-0 px-1.5 font-mono">
+                      {sttAdapterName}
+                    </Badge>
+                  </div>
+                  <span className="text-[11px] text-txt-muted">
+                    Record 5-second test speech to verify real-time transcription
+                  </span>
+                </div>
+              </div>
+
+              <Button
+                variant={voiceTested ? 'secondary' : 'primary'}
+                size="sm"
+                onClick={startVoiceSelfTest}
+                disabled={permissionState !== 'granted' || isVoiceTesting}
+                className="gap-1.5"
+              >
+                {isVoiceTesting ? (
+                  <>
+                    <Mic className="w-4 h-4 animate-pulse text-emerald-400" />
+                    Recording ({voiceTestSeconds}s)...
+                  </>
+                ) : voiceTested ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    Re-Test Voice (5s)
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    Start 5s Voice Test
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {/* Live Test Transcription and Feedback */}
+            {isVoiceTesting && (
+              <div className="p-3 rounded-xl bg-black/40 border border-emerald-500/30 text-xs space-y-1">
+                <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">
+                  Listening... Say "Hello PrepSphere, testing microphone" ({voiceTestSeconds}s left)
+                </span>
+                <p className="text-emerald-300 italic min-h-[1.5rem]">
+                  {voiceTestTranscript ? `"${voiceTestTranscript}"` : 'Listening for your voice...'}
+                </p>
+              </div>
+            )}
+
+            {voiceTested && !isVoiceTesting && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-300 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    Voice Recognition Verified
+                  </span>
+                  <span className="text-[10px] font-mono text-txt-muted">Adapter: {sttAdapterName}</span>
+                </div>
+                {voiceTestTranscript ? (
+                  <p className="text-txt-2 italic">"{voiceTestTranscript}"</p>
+                ) : (
+                  <p className="text-txt-muted">Input audio stream confirmed live (no words detected during sample).</p>
+                )}
+              </div>
+            )}
+          </GlassCard>
+
           {/* Optional Local-Only Camera Preview */}
           <GlassCard tier="1" className="p-6 border border-white/15 space-y-4">
             <div className="flex items-center justify-between">
@@ -300,6 +436,17 @@ export const DeviceCheckPage: React.FC = () => {
                   </span>
                 ) : (
                   <span className="text-txt-muted font-bold">Unchecked</span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface/70 border border-border/15">
+                <span className="text-txt-2">Speech Recognition Engine</span>
+                {voiceTested ? (
+                  <span className="text-emerald-400 font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-4 h-4" /> {sttAdapterName}
+                  </span>
+                ) : (
+                  <span className="text-txt-muted font-bold">Self-Test Available</span>
                 )}
               </div>
 

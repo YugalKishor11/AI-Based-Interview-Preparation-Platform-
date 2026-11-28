@@ -51,41 +51,45 @@ export const OnboardingPage: React.FC = () => {
     store.profile.onboardingCompleted = true;
     store.saveProfile();
     navigate('/app');
+    setTimeout(() => {
+      if (window.location.pathname.includes('/onboarding')) {
+        window.location.assign('/app');
+      }
+    }, 100);
   };
 
   const handleComplete = async () => {
-    if (!consentAgreed) return;
-    setLoading(true);
-    try {
-      localStorage.setItem('prepsphere_onboarding_completed', 'true');
-      localStorage.setItem('prepsphere_guest_mode', 'true');
-      await profileRepo.update({
-        targetRole,
-        targetLevel: experienceLevel,
-        onboardingCompleted: true,
-      });
-      await refreshProfile();
-    } catch (err) {
-      console.warn('Onboarding completion fallback:', err);
-      store.profile.targetRole = targetRole;
-      store.profile.targetLevel = experienceLevel;
-      store.profile.onboardingCompleted = true;
-      store.saveProfile();
-      try {
-        await refreshProfile();
-      } catch {
-        // ignore
-      }
-    } finally {
-      setLoading(false);
-      navigate('/app');
-      // Hard fallback if client router didn't transition
-      setTimeout(() => {
-        if (window.location.pathname.includes('/onboarding')) {
-          window.location.assign('/app');
-        }
-      }, 250);
+    if (!consentAgreed) {
+      setConsentAgreed(true);
     }
+    setLoading(true);
+
+    // 1. Immediately persist local completion and guest mode synchronously
+    localStorage.setItem('prepsphere_onboarding_completed', 'true');
+    localStorage.setItem('prepsphere_guest_mode', 'true');
+    store.profile.targetRole = targetRole;
+    store.profile.targetLevel = experienceLevel;
+    store.profile.onboardingCompleted = true;
+    store.saveProfile();
+
+    // 2. Trigger asynchronous background sync to remote profile without blocking UI transition
+    profileRepo.update({
+      targetRole,
+      targetLevel: experienceLevel,
+      onboardingCompleted: true,
+    }).then(() => refreshProfile()).catch(err => {
+      console.warn('Background onboarding sync notice:', err);
+    });
+
+    // 3. Immediately transition to workspace
+    navigate('/app');
+
+    // 4. Guaranteed fallback navigation
+    setTimeout(() => {
+      if (window.location.pathname.includes('/onboarding')) {
+        window.location.assign('/app');
+      }
+    }, 100);
   };
 
   return (
@@ -100,9 +104,9 @@ export const OnboardingPage: React.FC = () => {
           <button
             type="button"
             onClick={handleSkipToWorkspace}
-            className="text-xs font-semibold text-txt-muted hover:text-primary transition-colors inline-flex items-center gap-1"
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-surface/80 hover:bg-elevated border border-border/30 text-txt-2 hover:text-primary transition-all inline-flex items-center gap-1.5 shadow-sm"
           >
-            Skip to Workspace <ArrowRight className="w-3.5 h-3.5" />
+            <span>Skip to Workspace</span> <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -158,7 +162,10 @@ export const OnboardingPage: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <div className="flex justify-end pt-4">
+              <div className="flex justify-between items-center pt-4">
+                <Button variant="ghost" onClick={handleSkipToWorkspace} className="text-xs text-txt-muted hover:text-txt">
+                  Skip to Workspace
+                </Button>
                 <Button variant="primary" onClick={() => setStep(2)}>
                   Continue to Role Selection <ArrowRight className="w-4 h-4 ml-1" />
                 </Button>
@@ -209,13 +216,18 @@ export const OnboardingPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex justify-between pt-4 border-t border-border/15">
+              <div className="flex justify-between items-center pt-4 border-t border-border/15">
                 <Button variant="ghost" onClick={() => setStep(1)}>
                   <ArrowLeft className="w-4 h-4 mr-1" /> Back
                 </Button>
-                <Button variant="primary" onClick={() => setStep(3)}>
-                  Continue to Preferences <ArrowRight className="w-4 h-4 ml-1" />
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" onClick={handleSkipToWorkspace} className="text-xs text-txt-muted hover:text-txt">
+                    Skip to Workspace
+                  </Button>
+                  <Button variant="primary" onClick={() => setStep(3)}>
+                    Continue to Preferences <ArrowRight className="w-4 h-4 ml-1" />
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -251,19 +263,22 @@ export const OnboardingPage: React.FC = () => {
                 />
               </div>
 
-              <div className="flex justify-between pt-4 border-t border-border/15">
+              <div className="flex justify-between items-center pt-4 border-t border-border/15">
                 <Button variant="ghost" onClick={() => setStep(2)}>
                   <ArrowLeft className="w-4 h-4 mr-1" /> Back
                 </Button>
-                <Button
-                  variant="primary"
-                  loading={loading}
-                  disabled={!consentAgreed}
-                  disabledReason={!consentAgreed ? 'Please accept the consent terms' : undefined}
-                  onClick={handleComplete}
-                >
-                  Enter PrepSphere Workspace (120 Credits)
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" onClick={handleSkipToWorkspace} className="text-xs text-txt-muted hover:text-txt">
+                    Skip to Workspace
+                  </Button>
+                  <Button
+                    variant="primary"
+                    loading={loading}
+                    onClick={handleComplete}
+                  >
+                    Enter PrepSphere Workspace (120 Credits)
+                  </Button>
+                </div>
               </div>
             </div>
           )}

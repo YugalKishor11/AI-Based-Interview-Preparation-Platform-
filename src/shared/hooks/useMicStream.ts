@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 
 export type MicPermissionState = 'idle' | 'requesting' | 'granted' | 'denied' | 'no-device' | 'error';
 
-interface UseMicStreamResult {
+export interface UseMicStreamResult {
   stream: MediaStream | null;
   analyserNode: AnalyserNode | null;
   audioContext: AudioContext | null;
@@ -13,6 +13,9 @@ interface UseMicStreamResult {
   setSelectedDeviceId: (id: string) => void;
   requestPermission: () => Promise<void>;
   stop: () => void;
+  isMuted: boolean;
+  toggleMute: () => void;
+  resumeAudioContext: () => Promise<void>;
 }
 
 export function useMicStream(autoStart = false): UseMicStreamResult {
@@ -23,6 +26,7 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('default');
+  const [isMuted, setIsMuted] = useState<boolean>(false);
 
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -51,7 +55,28 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
       setAudioContext(null);
       setAnalyserNode(null);
     }
+    setIsMuted(false);
   }, []);
+
+  const resumeAudioContext = useCallback(async () => {
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+      try {
+        await audioCtxRef.current.resume();
+      } catch (e) {
+        console.warn('Failed to resume AudioContext:', e);
+      }
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    if (!streamRef.current) return;
+    const tracks = streamRef.current.getAudioTracks();
+    const nextMuted = !isMuted;
+    tracks.forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    setIsMuted(nextMuted);
+  }, [isMuted]);
 
   const requestPermission = useCallback(async () => {
     stop();
@@ -66,9 +91,10 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
 
     try {
       const constraints: MediaStreamConstraints = {
-        audio: selectedDeviceId && selectedDeviceId !== 'default'
-          ? { deviceId: { exact: selectedDeviceId } }
-          : true,
+        audio:
+          selectedDeviceId && selectedDeviceId !== 'default'
+            ? { deviceId: { exact: selectedDeviceId } }
+            : true,
       };
 
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -76,7 +102,9 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
       setStream(mediaStream);
 
       // Create WebAudio pipeline
-      const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtxClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtxClass();
       audioCtxRef.current = ctx;
       setAudioContext(ctx);
@@ -89,6 +117,7 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
       setAnalyserNode(analyser);
 
       setPermissionState('granted');
+      setIsMuted(false);
       await updateDeviceList();
 
       // Listen for track ending (e.g. unplugged mic)
@@ -102,7 +131,9 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
       const error = err as Error;
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
         setPermissionState('denied');
-        setErrorMessage('Microphone access was denied. Please allow microphone permissions in your browser URL bar.');
+        setErrorMessage(
+          'Microphone access was denied. Please allow microphone permissions in your browser URL bar.'
+        );
       } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
         setPermissionState('no-device');
         setErrorMessage('No microphone device detected on this system.');
@@ -133,5 +164,8 @@ export function useMicStream(autoStart = false): UseMicStreamResult {
     setSelectedDeviceId,
     requestPermission,
     stop,
+    isMuted,
+    toggleMute,
+    resumeAudioContext,
   };
 }

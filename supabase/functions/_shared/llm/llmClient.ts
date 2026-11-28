@@ -323,8 +323,12 @@ export class LlmClient {
 
       case 'parse-resume':
         return {
+          name: 'Alex Chen',
+          skills: ['Distributed Systems', 'Go', 'TypeScript'],
+          roles: ['Staff Software Engineer'],
+          projects: ['Global Event Bus'],
           sanitizedSummary: 'Senior Systems Engineer with 8+ years experience designing high-throughput distributed microservices in Go, Rust, and TypeScript.',
-          keyTechnologies: ['Distributed Systems', 'Go', 'Kubernetes', 'PostgreSQL', 'Kafka', 'Redis'],
+          keyTechnologies: ['Distributed Systems', 'Go', 'TypeScript'],
           notableProjects: ['Global Event Bus processing 100k msg/sec', 'Zero-downtime database migration tool'],
           suggestedFocusAreas: ['Distributed Transactions', 'Fault Tolerance', 'System Observability'],
         };

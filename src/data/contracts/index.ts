@@ -218,6 +218,24 @@ export const SessionTokenResponseSchema = z.object({
 });
 export type SessionTokenResponse = z.infer<typeof SessionTokenResponseSchema>;
 
+// 1b. stt-token (Prompt 6.1: Live Speech-to-Text credential minting)
+export const SttTokenRequestSchema = z.object({
+  provider: z.enum(['deepgram', 'sarvam', 'auto']).default('auto'),
+  language: z.string().default('en'),
+});
+export type SttTokenRequest = z.infer<typeof SttTokenRequestSchema>;
+
+export const SttTokenResponseSchema = z.object({
+  provider: z.enum(['deepgram', 'sarvam', 'browser']),
+  token: z.string().optional(),
+  websocketUrl: z.string().optional(),
+  expiresAt: z.number().optional(),
+  model: z.string().optional(),
+  language: z.string(),
+  reason: z.string().optional(),
+});
+export type SttTokenResponse = z.infer<typeof SttTokenResponseSchema>;
+
 // 2. plan-interview (P1)
 export const PlanInterviewRequestSchema = z.object({
   type: InterviewTypeSchema,
@@ -348,14 +366,23 @@ export const ParseResumeRequestSchema = z.object({
   fileSize: z.number().max(5 * 1024 * 1024, 'File size must be <= 5MB'),
   fileContentBase64: z.string().optional(),
   storagePath: z.string().optional(),
+  directText: z.string().optional(),
 });
 export type ParseResumeRequest = z.infer<typeof ParseResumeRequestSchema>;
 
 export const ParseResumeResponseSchema = z.object({
-  sanitizedSummary: z.string(),
-  keyTechnologies: z.array(z.string()),
-  notableProjects: z.array(z.string()),
-  suggestedFocusAreas: z.array(z.string()),
+  name: z.string().default('Candidate'),
+  email: z.string().optional(),
+  skills: z.array(z.string()).default([]),
+  roles: z.array(z.string()).default([]),
+  projects: z.array(z.string()).default([]),
+  rawTextHash: z.string().default(''),
+  rawWordCount: z.number().default(0),
+  sanitizedSummary: z.string().default(''),
+  keyTechnologies: z.array(z.string()).default([]),
+  notableProjects: z.array(z.string()).default([]),
+  suggestedFocusAreas: z.array(z.string()).default([]),
+  isDemo: z.boolean().default(false),
 });
 export type ParseResumeResponse = z.infer<typeof ParseResumeResponseSchema>;
 

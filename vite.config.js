@@ -42,6 +42,9 @@ export default defineConfig(function (_a) {
         server: {
             port: 5173,
             host: true,
+            watch: {
+                ignored: ['**/docs/**', '**/dist/**', '**/.git/**', '**/brain/**', '**/supabase/**'],
+            },
         },
         preview: {
             port: 4173,

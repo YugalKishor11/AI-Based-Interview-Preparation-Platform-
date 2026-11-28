@@ -58,16 +58,29 @@ export class SupabaseProfileRepo implements ProfileRepo {
         return ProfileSchema.parse(store.profile);
       }
 
-      const updates: Partial<ProfileRow> = {};
-      if (p.name !== undefined) updates.name = p.name;
-      if (p.targetRole !== undefined) updates.target_role = p.targetRole;
-      if (p.targetLevel !== undefined) updates.target_level = p.targetLevel;
-      if (p.streakDays !== undefined) updates.streak_days = p.streakDays;
+      const updates: Record<string, unknown> = {};
+      if (p.name !== undefined) {
+        updates.name = p.name;
+        updates.display_name = p.name;
+      }
+      if (p.targetRole !== undefined) {
+        updates.target_role = p.targetRole;
+        updates.target_roles = [p.targetRole];
+      }
+      if (p.targetLevel !== undefined) {
+        updates.target_level = p.targetLevel;
+        updates.career_goal = p.targetLevel;
+      }
       if (p.credits !== undefined) updates.credits = p.credits;
+      if (p.streakDays !== undefined) updates.streak_days = p.streakDays;
       if (p.avatarUrl !== undefined) updates.avatar_url = p.avatarUrl;
       if (p.onboardingCompleted !== undefined) {
-        (updates as Record<string, unknown>).onboarding_completed_at = p.onboardingCompleted ? new Date().toISOString() : null;
+        updates.onboarding_completed_at = p.onboardingCompleted ? new Date().toISOString() : null;
       }
+
+      // Keep store.profile synchronized
+      store.profile = { ...store.profile, ...p };
+      store.saveProfile();
 
       const { data, error } = await supabase
         .from('profiles')
@@ -77,8 +90,6 @@ export class SupabaseProfileRepo implements ProfileRepo {
         .single();
 
       if (error || !data) {
-        store.profile = { ...store.profile, ...p };
-        store.saveProfile();
         return ProfileSchema.parse(store.profile);
       }
 
@@ -107,7 +118,7 @@ export class SupabaseProfileRepo implements ProfileRepo {
           counts: { user_id: user.id },
           completed_at: new Date().toISOString(),
         });
-      } catch {}
+      } catch { }
 
       // 2. Cascade delete database records
       await supabase.from('interview_sessions').delete().eq('user_id', user.id);

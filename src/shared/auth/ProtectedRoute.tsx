@@ -34,7 +34,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   }
 
   // Onboarding gate: redirect new authenticated users to onboarding only if not completed
-  const onboardingCompleted = profile?.onboardingCompleted || (typeof window !== 'undefined' && localStorage.getItem('prepsphere_onboarding_completed') === 'true');
+  const onboardingCompleted = profile?.onboardingCompleted || (typeof window !== 'undefined' && (
+    localStorage.getItem('prepsphere_onboarding_completed') === 'true' ||
+    localStorage.getItem('prepsphere_guest_mode') === 'true'
+  ));
   if (isSupabase && isAuthenticated && !onboardingCompleted && !location.pathname.startsWith('/onboarding')) {
     return <Navigate to="/onboarding" replace />;
   }

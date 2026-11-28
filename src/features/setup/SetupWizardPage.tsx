@@ -64,6 +64,10 @@ export const SetupWizardPage: React.FC = () => {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [parsedResume, setParsedResume] = useState<ParsedResumeResult | null>(null);
   const [consentAgreed, setConsentAgreed] = useState(true);
+  const [pasteTextMode, setPasteTextMode] = useState(false);
+  const [directTextInput, setDirectTextInput] = useState('');
+  const [isParsingDirectText, setIsParsingDirectText] = useState(false);
+  const [newSkillInput, setNewSkillInput] = useState('');
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Autosave draft to localStorage
@@ -108,10 +112,65 @@ export const SetupWizardPage: React.FC = () => {
         setUploadProgress(null);
         setResumeFileName(null);
       } else {
-        setUploadError(err?.message || 'Failed to parse resume document.');
+        const msg = err?.message || 'Failed to parse resume document.';
+        setUploadError(msg);
         setUploadProgress(null);
+        if (msg.includes('Scanned') || msg.includes('text layer') || msg.includes('paste')) {
+          setPasteTextMode(true);
+        }
       }
     }
+  };
+
+  const handleDirectTextSubmit = async () => {
+    if (!directTextInput.trim()) return;
+    setIsParsingDirectText(true);
+    setUploadError(null);
+    try {
+      const res = await resumeService.parseDirectText(directTextInput);
+      setParsedResume(res);
+      setResumeFileName('pasted-resume-text');
+      setUploadProgress(100);
+      setPasteTextMode(false);
+      try {
+        localStorage.setItem('prepsphere_resume_summary', res.summary);
+        localStorage.setItem('prepsphere_resume_tech', JSON.stringify(res.skills));
+      } catch {}
+    } catch (err: any) {
+      setUploadError(err?.message || 'Failed to parse pasted resume text.');
+    } finally {
+      setIsParsingDirectText(false);
+    }
+  };
+
+  const handleRemoveSkill = (skillToRemove: string) => {
+    if (!parsedResume) return;
+    const updatedSkills = parsedResume.skills.filter((s) => s !== skillToRemove);
+    setParsedResume({
+      ...parsedResume,
+      skills: updatedSkills,
+      technologies: updatedSkills,
+    });
+    try {
+      localStorage.setItem('prepsphere_resume_tech', JSON.stringify(updatedSkills));
+    } catch {}
+  };
+
+  const handleAddSkill = () => {
+    if (!newSkillInput.trim() || !parsedResume) return;
+    const trimmed = newSkillInput.trim();
+    if (!parsedResume.skills.includes(trimmed)) {
+      const updatedSkills = [...parsedResume.skills, trimmed];
+      setParsedResume({
+        ...parsedResume,
+        skills: updatedSkills,
+        technologies: updatedSkills,
+      });
+      try {
+        localStorage.setItem('prepsphere_resume_tech', JSON.stringify(updatedSkills));
+      } catch {}
+    }
+    setNewSkillInput('');
   };
 
   const handleCancelUpload = () => {
@@ -397,53 +456,167 @@ export const SetupWizardPage: React.FC = () => {
                 </div>
 
                 {uploadError && (
-                  <div className="p-3 rounded-xl bg-danger/10 border border-danger/25 text-xs text-danger flex items-center justify-between">
-                    <span>{uploadError}</span>
-                    <Button variant="ghost" size="sm" onClick={() => setUploadError(null)} className="text-xs">
-                      Dismiss
-                    </Button>
+                  <div className="p-3.5 rounded-xl bg-danger/10 border border-danger/25 text-xs text-danger space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">{uploadError}</span>
+                      <Button variant="ghost" size="sm" onClick={() => setUploadError(null)} className="text-xs">
+                        Dismiss
+                      </Button>
+                    </div>
+                    {!pasteTextMode && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setPasteTextMode(true)}
+                        className="text-xs w-full py-1.5"
+                      >
+                        Paste Resume Text Directly
+                      </Button>
+                    )}
                   </div>
                 )}
 
-                {resumeFileName && (
-                  <div className="p-3.5 rounded-xl bg-surface/80 border border-border/20 space-y-2">
+                {/* Direct Text Paste Mode for Scanned PDFs */}
+                {pasteTextMode && (
+                  <div className="p-4 rounded-xl bg-surface/80 border border-border/25 space-y-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <File className="w-5 h-5 text-primary" />
+                      <h4 className="text-xs font-bold text-txt">Paste Resume Content Directly</h4>
+                      <button
+                        onClick={() => setPasteTextMode(false)}
+                        className="text-[10px] text-txt-muted hover:text-txt"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <textarea
+                      value={directTextInput}
+                      onChange={(e) => setDirectTextInput(e.target.value)}
+                      placeholder="Paste your resume or project defense text here..."
+                      rows={5}
+                      className="w-full text-xs font-mono p-3 bg-surface border border-border/25 rounded-lg text-txt focus:outline-none focus:border-primary/50 resize-y"
+                    />
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-txt-muted">
+                        {directTextInput.trim().split(/\s+/).filter(Boolean).length} words
+                      </span>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={isParsingDirectText || directTextInput.trim().length < 20}
+                        onClick={handleDirectTextSubmit}
+                        className="text-xs"
+                      >
+                        {isParsingDirectText ? 'Extracting...' : 'Extract Capabilities'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Editable 'What We Read From Your Resume' Review Card */}
+                {parsedResume && (
+                  <div className="p-4 rounded-xl bg-surface/90 border border-border/25 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border/15 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-primary shrink-0" />
                         <div>
-                          <div className="text-xs font-bold text-txt">{resumeFileName}</div>
-                          <div className="text-[10px] text-emerald-400 font-mono">
-                            {uploadProgress === 100
-                              ? isSupabaseConfigured()
-                                ? 'Parsed and securely stored in private bucket'
-                                : 'Parsed successfully (Demo)'
-                              : `Uploading & Parsing ${uploadProgress}%...`}
+                          <div className="text-xs font-bold text-txt">
+                            What we read from your resume
+                          </div>
+                          <div className="text-[10px] text-txt-muted font-mono">
+                            {parsedResume.fileName} · Parsed at {parsedResume.parsedAt} ({parsedResume.rawWordCount} words)
                           </div>
                         </div>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleCancelUpload}
-                        className="text-xs text-danger"
-                      >
-                        Remove
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        {parsedResume.isDemo && (
+                          <Badge variant="demo">Demo Mode</Badge>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleCancelUpload}
+                          className="text-xs text-danger py-0.5 px-2"
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     </div>
 
-                    {parsedResume && parsedResume.technologies.length > 0 && (
-                      <div className="pt-2 border-t border-border/15 flex flex-wrap gap-1.5 items-center">
-                        <span className="text-[10px] text-txt-muted uppercase font-bold tracking-wider mr-1">
-                          Extracted:
+                    {/* Candidate Name & Role Header */}
+                    <div className="flex items-center justify-between text-xs">
+                      <div>
+                        <span className="text-txt-muted mr-1">Candidate:</span>
+                        <span className="font-bold text-txt">{parsedResume.name}</span>
+                      </div>
+                      <div>
+                        <span className="text-txt-muted mr-1">Role:</span>
+                        <span className="font-semibold text-secondary">
+                          {parsedResume.roles.join(', ') || 'Software Engineer'}
                         </span>
-                        {parsedResume.technologies.slice(0, 6).map((tech) => (
+                      </div>
+                    </div>
+
+                    {/* Editable Verified Skills */}
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
+                          Verified Grounded Skills ({parsedResume.skills.length})
+                        </span>
+                        <span className="text-[10px] text-emerald-400 font-mono">
+                          Grounded in document text
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 items-center">
+                        {parsedResume.skills.map((skill) => (
                           <span
-                            key={tech}
-                            className="px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-[10px] text-primary font-mono"
+                            key={skill}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-[10px] text-primary font-mono"
                           >
-                            {tech}
+                            <span>{skill}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSkill(skill)}
+                              className="text-txt-muted hover:text-danger ml-0.5"
+                              title={`Remove ${skill}`}
+                            >
+                              ×
+                            </button>
                           </span>
                         ))}
+                      </div>
+
+                      {/* Add Custom Skill Tag */}
+                      <div className="flex items-center gap-2 pt-2">
+                        <input
+                          type="text"
+                          value={newSkillInput}
+                          onChange={(e) => setNewSkillInput(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddSkill())}
+                          placeholder="Add another verified skill..."
+                          className="text-xs px-2.5 py-1 bg-surface border border-border/25 rounded-md text-txt focus:outline-none focus:border-primary/50 flex-1 font-mono"
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleAddSkill}
+                          className="text-xs py-1 px-2.5"
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Notable Projects */}
+                    {parsedResume.projects && parsedResume.projects.length > 0 && (
+                      <div className="pt-2 border-t border-border/15 space-y-1">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
+                          Detected Projects:
+                        </span>
+                        <ul className="text-xs text-txt-muted list-disc list-inside space-y-0.5">
+                          {parsedResume.projects.slice(0, 3).map((p, i) => (
+                            <li key={i} className="text-[11px] text-txt-2">{p}</li>
+                          ))}
+                        </ul>
                       </div>
                     )}
                   </div>

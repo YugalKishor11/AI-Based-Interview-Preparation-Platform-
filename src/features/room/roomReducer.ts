@@ -12,19 +12,26 @@ export type RoomState =
   | 'cancelled'
   | 'reconnecting';
 
+export type MicButtonState = 'off' | 'requesting' | 'listening' | 'muted' | 'error';
+
 export type RoomAction =
   | { type: 'START_INTERVIEW' }
   | { type: 'INTERVIEWER_SPEAK_START'; questionIndex: number; turnSeq?: number; text?: string }
   | { type: 'INTERVIEWER_SPEAK_END' }
   | { type: 'CANDIDATE_START_ANSWER' }
-  | { type: 'CANDIDATE_SUBMIT_ANSWER'; text: string }
+  | { type: 'CANDIDATE_SUBMIT_ANSWER'; text: string; adapter?: string }
   | { type: 'TURN_RESPONSE_RECEIVED'; response: NextTurnResponse }
   | { type: 'RESUME_SESSION_STATE'; state: ResumableInterviewState }
   | { type: 'BARGE_IN' }
   | { type: 'PROCESS_COMPLETE'; isLastQuestion: boolean }
   | { type: 'NETWORK_LOST' }
   | { type: 'NETWORK_RESTORED' }
-  | { type: 'CANCEL_INTERVIEW' };
+  | { type: 'CANCEL_INTERVIEW' }
+  | { type: 'MIC_STATE_CHANGE'; micState: MicButtonState; errorMessage?: string }
+  | { type: 'MIC_TOGGLE_MUTE' }
+  | { type: 'SET_INTERIM_TRANSCRIPT'; text: string }
+  | { type: 'SET_SILENCE_WARNING'; warning: boolean; reason?: string }
+  | { type: 'SET_STT_ADAPTER_NAME'; name: string };
 
 export interface RoomContext {
   state: RoomState;
@@ -34,10 +41,16 @@ export interface RoomContext {
   activeSpeechText: string;
   fallbackActive: boolean;
   totalQuestions: number;
-  answers: { qIndex: number; text: string; timestamp: string }[];
+  answers: { qIndex: number; text: string; timestamp: string; adapter?: string }[];
   isMuted: boolean;
   isCameraOn: boolean;
   captionSize: 'sm' | 'md' | 'lg';
+  micState: MicButtonState;
+  micErrorMessage: string | null;
+  interimCandidateTranscript: string;
+  silenceWarning: boolean;
+  silenceReason: string | null;
+  sttAdapterName: string;
 }
 
 export const initialRoomContext: RoomContext = {
@@ -52,6 +65,12 @@ export const initialRoomContext: RoomContext = {
   isMuted: false,
   isCameraOn: false,
   captionSize: 'md',
+  micState: 'off',
+  micErrorMessage: null,
+  interimCandidateTranscript: '',
+  silenceWarning: false,
+  silenceReason: null,
+  sttAdapterName: 'Browser Recognition',
 };
 
 export function roomReducer(context: RoomContext, action: RoomAction): RoomContext {
@@ -63,6 +82,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
           state: 'interviewer_speaking',
           currentQuestionIndex: 0,
           turnSeq: 0,
+          interimCandidateTranscript: '',
+          silenceWarning: false,
         };
       }
       return context;
@@ -73,6 +94,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
           ...context,
           state: 'interviewer_speaking',
           currentQuestionIndex: action.questionIndex,
+          interimCandidateTranscript: '',
+          silenceWarning: false,
           ...(action.turnSeq !== undefined ? { turnSeq: action.turnSeq } : {}),
           ...(action.text ? { activeSpeechText: action.text } : {}),
         };
@@ -84,6 +107,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         return {
           ...context,
           state: 'listening',
+          interimCandidateTranscript: '',
+          silenceWarning: false,
         };
       }
       return context;
@@ -93,6 +118,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         return {
           ...context,
           state: 'candidate_answering',
+          micState: context.isMuted ? 'muted' : 'listening',
+          silenceWarning: false,
         };
       }
       return context;
@@ -103,6 +130,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         return {
           ...context,
           state: 'candidate_answering',
+          micState: context.isMuted ? 'muted' : 'listening',
+          silenceWarning: false,
         };
       }
       return context;
@@ -115,12 +144,15 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
             qIndex: context.currentQuestionIndex,
             text: action.text,
             timestamp: new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' }),
+            adapter: action.adapter,
           },
         ];
         return {
           ...context,
           state: 'processing',
           answers: newAnswers,
+          interimCandidateTranscript: '',
+          silenceWarning: false,
         };
       }
       return context;
@@ -135,6 +167,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         turnSeq: resp.turnSeq,
         activeSpeechText: resp.spokenText,
         fallbackActive: Boolean(resp.fallbackUsed),
+        interimCandidateTranscript: '',
+        silenceWarning: false,
       };
     }
 
@@ -145,6 +179,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         currentQuestionIndex: action.state.position,
         turnSeq: action.state.turn_seq,
         activeSpeechText: action.state.active_question_text || context.activeSpeechText,
+        interimCandidateTranscript: '',
+        silenceWarning: false,
       };
 
     case 'PROCESS_COMPLETE':
@@ -159,6 +195,8 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         state: 'interviewer_speaking',
         currentQuestionIndex: context.currentQuestionIndex + 1,
         turnSeq: context.turnSeq + 1,
+        interimCandidateTranscript: '',
+        silenceWarning: false,
       };
 
     case 'NETWORK_LOST':
@@ -185,6 +223,43 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
       return {
         ...context,
         state: 'cancelled',
+      };
+
+    case 'MIC_STATE_CHANGE':
+      return {
+        ...context,
+        micState: action.micState,
+        micErrorMessage: action.errorMessage || (action.micState !== 'error' ? null : context.micErrorMessage),
+      };
+
+    case 'MIC_TOGGLE_MUTE': {
+      const nextMuted = !context.isMuted;
+      return {
+        ...context,
+        isMuted: nextMuted,
+        micState: nextMuted ? 'muted' : context.state === 'candidate_answering' ? 'listening' : 'off',
+      };
+    }
+
+    case 'SET_INTERIM_TRANSCRIPT':
+      return {
+        ...context,
+        interimCandidateTranscript: action.text,
+        // Any incoming speech cancels silence warning
+        silenceWarning: false,
+      };
+
+    case 'SET_SILENCE_WARNING':
+      return {
+        ...context,
+        silenceWarning: action.warning,
+        silenceReason: action.reason || null,
+      };
+
+    case 'SET_STT_ADAPTER_NAME':
+      return {
+        ...context,
+        sttAdapterName: action.name,
       };
 
     default:

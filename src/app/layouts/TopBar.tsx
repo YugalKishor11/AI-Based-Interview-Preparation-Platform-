@@ -192,8 +192,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenCommand, isPublic = false 
               <>
                 <Link
                   to="/app"
-                  onClick={() => localStorage.setItem('prepsphere_guest_mode', 'true')}
-                  className="btn btn-secondary text-xs py-1.5 px-3 hidden sm:inline-flex items-center gap-1.5 text-txt"
+                  onClick={() => {
+                    localStorage.setItem('prepsphere_guest_mode', 'true');
+                    localStorage.setItem('prepsphere_onboarding_completed', 'true');
+                  }}
+                  className="btn btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 text-txt shadow-sm"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-secondary" />
                   <span>Enter Workspace</span>
