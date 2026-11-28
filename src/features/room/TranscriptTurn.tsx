@@ -10,6 +10,9 @@ export interface TurnData {
   timestamp: string;
   adapter?: string;
   isTyped?: boolean;
+  isNonAnswer?: boolean;
+  isSkipped?: boolean;
+  intent?: string;
 }
 
 interface TranscriptTurnProps {

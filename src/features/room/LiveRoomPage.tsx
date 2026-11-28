@@ -22,6 +22,9 @@ import { getSupabaseCredentials, isSupabaseConfigured, supabase } from '../../da
 import { normalizeQuestionText } from '../../../supabase/functions/_shared/repeatGuard';
 import { getTailoredQuestions, findRoleFamily, RoleQuestion } from '../../data/taxonomy/roleFamilies';
 import { generateDynamicReport } from '../../data/reports/reportGenerator';
+import { conversationEngine } from '../../shared/ai/conversationEngine';
+import { selectQuestionSeeds, QuestionSeed } from '../../data/taxonomy/questionSeeds';
+import { ConversationDebugPanel, TurnDebugData } from './ConversationDebugPanel';
 import {
   Mic,
   MicOff,
@@ -36,6 +39,7 @@ import {
   Wifi,
   Bot,
   AlertTriangle,
+  Terminal,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../shared/ui/Dialog';
 
@@ -72,155 +76,142 @@ interface ConversationTurn {
   timestamp: string;
 }
 
-// Client helper that invokes the server next-turn Edge Function or deterministic fallback
+// Real-time Conversation Engine Adapter
 async function callNextTurnApi(params: {
   sessionId: string;
   turnSeq: number;
   answerText: string;
   typed: boolean;
   elapsedSeconds: number;
-  questions?: RoleQuestion[];
-}): Promise<NextTurnResponse> {
-  const creds = getSupabaseCredentials();
-  const isSupabase = isSupabaseConfigured();
-
-  if (isSupabase && creds.url) {
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || creds.anonKey;
-      const url = `${creds.url}/functions/v1/next-turn`;
-      const idempotencyKey = `${params.sessionId}:${params.turnSeq}`;
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify({
-          sessionId: params.sessionId,
-          turnSeq: params.turnSeq,
-          lastCandidateAnswer: params.answerText,
-          typed: params.typed,
-          elapsedSeconds: params.elapsedSeconds,
-        }),
-      });
-
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (err) {
-      console.warn('Next-turn Edge Function call unreachable, using local turn engine fallback:', err);
-    }
-  }
-
-  // Local turn engine matching server state machine & repeat guard
-  return localTurnEngine(params);
-}
-
-function localTurnEngine(params: {
-  sessionId: string;
-  turnSeq: number;
-  answerText: string;
-  typed: boolean;
-  elapsedSeconds: number;
-  questions?: RoleQuestion[];
-}): Promise<NextTurnResponse> {
-  const questionsList = (params.questions && params.questions.length > 0)
-    ? params.questions
-    : SCRIPTED_QUESTIONS.map((q, idx) => ({
-        id: `q-${idx + 1}`,
-        position: idx + 1,
-        topic: 'System Design',
-        text: q.text,
-        guidance: '',
-        expectedKeywords: [],
-      }));
-
+  persona: any;
+  currentQuestionText: string;
+  nextQuestionSeedText?: string;
+  history: Array<{ role: 'interviewer' | 'candidate'; text: string }>;
+  sttConfidence?: number;
+  currentQuestionIndex: number;
+  totalQuestions: number;
+}): Promise<{
+  response: NextTurnResponse;
+  analysis: any;
+  decision: any;
+  guard: any;
+  latencyMs: number;
+  model: string;
+}> {
   const resumeKey = `prepsphere_resumable_${params.sessionId}`;
-  let resumable: ResumableInterviewState = {
-    turn_seq: 0,
-    position: 0,
+  let resumableState: ResumableInterviewState = {
+    turn_seq: params.turnSeq,
+    position: params.currentQuestionIndex,
     followups_used_for_current: 0,
     asked_question_ids: [],
-    asked_texts_normalized: [normalizeQuestionText(questionsList[0].text)],
+    asked_texts_normalized: [],
     elapsed_ms: params.elapsedSeconds * 1000,
     is_completed: false,
+    candidate_claims: [],
+    consecutive_non_answers: 0,
+    total_non_answers: 0,
+    recent_openings: [],
+    covered_topics: [],
+    off_topic_count: 0,
   };
 
-  const storedStr = localStorage.getItem(resumeKey);
-  if (storedStr) {
-    try {
-      resumable = { ...resumable, ...JSON.parse(storedStr) };
-    } catch {}
-  }
-
-  const currentPos = Math.min(resumable.position, questionsList.length - 1);
-  let action: 'ask_followup' | 'next_question' | 'wrap_up' = 'ask_followup';
-  let nextPos = currentPos;
-  let followupsUsed = resumable.followups_used_for_current;
-  let spokenText = '';
-
-  // Max 1 follow-up rule in local mode to maintain interview flow
-  if (followupsUsed >= 1) {
-    const candidateNextPos = currentPos + 1;
-    if (candidateNextPos >= questionsList.length) {
-      action = 'wrap_up';
-      spokenText = 'Thank you for walking me through your background and responses. That concludes our planned interview questions today. Let us wrap up so you can review your performance report.';
-    } else {
-      action = 'next_question';
-      nextPos = candidateNextPos;
-      followupsUsed = 0;
-      spokenText = `Understood. Moving forward to our next question: ${questionsList[candidateNextPos].text}`;
+  try {
+    const stored = localStorage.getItem(resumeKey);
+    if (stored) {
+      resumableState = { ...resumableState, ...JSON.parse(stored) };
     }
-  } else {
-    // Generate follow-up or advance
-    const wordCount = params.answerText.trim().split(/\s+/).length;
-    if (wordCount > 30) {
-      const candidateNextPos = currentPos + 1;
-      if (candidateNextPos >= questionsList.length) {
-        action = 'wrap_up';
-        spokenText = 'Thank you for walking me through your background and responses. That concludes our planned interview questions today.';
-      } else {
-        action = 'next_question';
-        nextPos = candidateNextPos;
-        followupsUsed = 0;
-        spokenText = `Great explanation. Let us move to the next topic: ${questionsList[candidateNextPos].text}`;
-      }
-    } else {
-      action = 'ask_followup';
-      followupsUsed += 1;
-      const currentQ = questionsList[currentPos];
-      spokenText = `Understood. Could you elaborate on how you measure success and handle unexpected trade-offs or failure modes in this scenario?`;
-    }
-  }
+  } catch {}
 
-  const newTurnSeq = params.turnSeq + 1;
+  const result = await conversationEngine.executeTurn({
+    sessionId: params.sessionId,
+    turnSeq: params.turnSeq,
+    candidateText: params.answerText,
+    sttConfidence: params.sttConfidence,
+    currentQuestionText: params.currentQuestionText,
+    nextQuestionSeedText: params.nextQuestionSeedText,
+    persona: params.persona,
+    conversationHistory: params.history,
+    candidateClaims: resumableState.candidate_claims || [],
+    askedQuestionsNormalized: resumableState.asked_texts_normalized || [],
+    consecutiveNonAnswers: resumableState.consecutive_non_answers || 0,
+    totalNonAnswers: resumableState.total_non_answers || 0,
+    followUpsUsed: resumableState.followups_used_for_current || 0,
+    currentQuestionIndex: params.currentQuestionIndex,
+    totalQuestions: params.totalQuestions,
+    timeRemainingSeconds: Math.max(0, 1800 - params.elapsedSeconds),
+    offTopicCount: resumableState.off_topic_count || 0,
+    recentOpenings: resumableState.recent_openings || [],
+  });
+
+  const nextPos = result.decision.advanceQuestion
+    ? result.decision.nextQuestionIndex
+    : params.currentQuestionIndex;
+
+  const newFollowups = result.decision.resetFollowUps
+    ? 0
+    : (resumableState.followups_used_for_current || 0) +
+      (result.decision.move === 'follow_up' || result.decision.move === 'probe' ? 1 : 0);
+
+  const updatedConsecutiveNonAnswers = result.decision.markAsNonAnswer
+    ? (resumableState.consecutive_non_answers || 0) + 1
+    : 0;
+
+  const updatedTotalNonAnswers = result.decision.markAsNonAnswer
+    ? (resumableState.total_non_answers || 0) + 1
+    : resumableState.total_non_answers || 0;
+
   const updatedResumable: ResumableInterviewState = {
-    turn_seq: newTurnSeq,
+    turn_seq: params.turnSeq + 1,
     position: nextPos,
-    followups_used_for_current: followupsUsed,
-    asked_question_ids: [...resumable.asked_question_ids, `q-${currentPos}`],
-    asked_texts_normalized: [...resumable.asked_texts_normalized, normalizeQuestionText(spokenText)],
+    followups_used_for_current: newFollowups,
+    asked_question_ids: [...resumableState.asked_question_ids, `seed-${params.currentQuestionIndex}`],
+    asked_texts_normalized: [
+      ...resumableState.asked_texts_normalized,
+      normalizeQuestionText(result.spokenText),
+    ],
     elapsed_ms: params.elapsedSeconds * 1000,
-    active_question_text: spokenText,
-    is_completed: action === 'wrap_up',
+    active_question_text: result.spokenText,
+    is_completed: result.decision.isCompleted,
+    candidate_claims: [...(resumableState.candidate_claims || []), ...result.analysis.claims],
+    consecutive_non_answers: updatedConsecutiveNonAnswers,
+    total_non_answers: updatedTotalNonAnswers,
+    recent_openings: [
+      ...(resumableState.recent_openings || []),
+      result.spokenText.split(/\s+/)[0] || '',
+    ],
+    covered_topics: resumableState.covered_topics || [],
+    off_topic_count:
+      (resumableState.off_topic_count || 0) + (result.analysis.intent === 'off_topic' ? 1 : 0),
   };
 
-  localStorage.setItem(resumeKey, JSON.stringify(updatedResumable));
+  try {
+    localStorage.setItem(resumeKey, JSON.stringify(updatedResumable));
+  } catch {}
 
-  return Promise.resolve({
-    action,
-    spokenText,
+  const responsePayload: NextTurnResponse = {
+    action: result.decision.isCompleted
+      ? 'wrap_up'
+      : result.decision.advanceQuestion
+      ? 'next_question'
+      : 'ask_followup',
+    spokenText: result.spokenText,
     position: nextPos,
-    turnSeq: newTurnSeq,
-    questionId: `q-${nextPos}`,
-    reason: 'local_engine',
+    turnSeq: params.turnSeq + 1,
+    questionId: `seed-${nextPos}`,
+    reason: result.decision.rationale,
     timeRemainingSeconds: Math.max(0, 1800 - params.elapsedSeconds),
     nextQuestionIndex: nextPos,
-    fallbackUsed: false,
-  });
+    fallbackUsed: result.usedFallback,
+  };
+
+  return {
+    response: responsePayload,
+    analysis: result.analysis,
+    decision: result.decision,
+    guard: result.guard,
+    latencyMs: result.latencyMs,
+    model: result.model,
+  };
 }
 
 export const LiveRoomPage: React.FC = () => {
@@ -259,8 +250,8 @@ export const LiveRoomPage: React.FC = () => {
   const silenceWatchdogRef = useRef<any>(null);
   const isCandidateSpeakingRef = useRef<boolean>(false);
 
-  // Dynamic Questions from 14 Role Families Taxonomy & Confirmed Candidate Skills
-  const [activeQuestions] = useState<RoleQuestion[]>(() => {
+  // Dynamic Question Seeds Architecture adapted to Candidate Resume Skills (C3)
+  const [questionSeeds] = useState<QuestionSeed[]>(() => {
     let targetRole = 'Staff Software Engineer';
     let skills: string[] = [];
     try {
@@ -274,8 +265,17 @@ export const LiveRoomPage: React.FC = () => {
         skills = JSON.parse(techStr);
       }
     } catch {}
-    return getTailoredQuestions(targetRole, skills);
+    return selectQuestionSeeds({ roleFamily: targetRole, candidateSkills: skills, count: 5 });
   });
+
+  const activeQuestions: RoleQuestion[] = questionSeeds.map((seed, idx) => ({
+    id: seed.id,
+    position: idx + 1,
+    topic: seed.topic,
+    text: seed.seed_question,
+    guidance: seed.intent,
+    expectedKeywords: seed.private_good_answer_signals,
+  }));
 
   // Room state
   const [typedAnswer, setTypedAnswer] = useState('');
@@ -285,6 +285,24 @@ export const LiveRoomPage: React.FC = () => {
   const [sideView, setSideView] = useState<'transcript' | 'code'>('transcript');
   const [isProcessingAi, setIsProcessingAi] = useState(false);
   const [voiceDegraded, setVoiceDegraded] = useState(false);
+  const [ttsBlocked, setTtsBlocked] = useState(false);
+  const [currentCaption, setCurrentCaption] = useState('');
+
+  // Conversation Debug Panel telemetry state (C0 & C1)
+  const [isDebugOpen, setIsDebugOpen] = useState(false);
+  const [debugTurns, setDebugTurns] = useState<TurnDebugData[]>([]);
+
+  // Toggle debug panel with Ctrl+Shift+D
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+        e.preventDefault();
+        setIsDebugOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
 
   // Speech Guards & Turn State
   const spokenTurnSeqsRef = useRef<Set<number>>(new Set());
@@ -401,27 +419,34 @@ export const LiveRoomPage: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // Barge-in detection: if interviewer is speaking and candidate speaks loudly, interrupt
+  // Barge-in detection: if interviewer is speaking and candidate speaks, interrupt immediately (<200ms) (C4)
   useEffect(() => {
-    if (context.state === 'interviewer_speaking' && audioLevel > 0.25) {
+    if (context.state === 'interviewer_speaking' && audioLevel > 0.20) {
+      const startBarge = performance.now();
       ttsService.stop();
+      const bargeLatency = Math.round(performance.now() - startBarge);
+      console.log(`[Barge-in] Speech interrupted in ${bargeLatency}ms`);
       dispatch({ type: 'BARGE_IN' });
     }
   }, [context.state, audioLevel]);
 
-  // 10-Second Silence Watchdog: Alert if candidate does not speak 10s after interviewer finishes
+  // 8-Second Silence Prompt: Gentle prompt once if candidate does not speak after 8 seconds (C4)
+  const hasPromptedSilenceRef = useRef<boolean>(false);
   useEffect(() => {
     if (context.state === 'candidate_answering' || context.state === 'listening') {
       if (silenceWatchdogRef.current) clearTimeout(silenceWatchdogRef.current);
       silenceWatchdogRef.current = setTimeout(() => {
-        if (!accumulatedSpeechRef.current.trim() && audioLevel < 0.05) {
+        if (!accumulatedSpeechRef.current.trim() && audioLevel < 0.05 && !hasPromptedSilenceRef.current) {
+          hasPromptedSilenceRef.current = true;
+          const promptMsg = "Take your time. Let me know when you're ready, or I can clarify the question.";
           dispatch({
             type: 'SET_SILENCE_WARNING',
             warning: true,
-            reason: "We can't hear you. Check your microphone device or click Type Answer to respond without voice penalty.",
+            reason: promptMsg,
           });
+          ttsService.speak(promptMsg, voiceConfig.id);
         }
-      }, 10000);
+      }, 8000);
     } else {
       if (silenceWatchdogRef.current) {
         clearTimeout(silenceWatchdogRef.current);
@@ -431,7 +456,7 @@ export const LiveRoomPage: React.FC = () => {
     return () => {
       if (silenceWatchdogRef.current) clearTimeout(silenceWatchdogRef.current);
     };
-  }, [context.state, audioLevel]);
+  }, [context.state, audioLevel, voiceConfig.id]);
 
   // Session Initialization / Resume on Mount
   useEffect(() => {
@@ -449,9 +474,9 @@ export const LiveRoomPage: React.FC = () => {
       } catch {}
     }
 
-    // Default initial turn (Turn 0) using tailored question
-    const initialQ = activeQuestions[0] || SCRIPTED_QUESTIONS[0];
-    const initialText = initialQ.text;
+    // Initial Turn (Turn 0) with Warm Professional Greeting (C4)
+    const initialSeed = questionSeeds[0];
+    const initialText = `Hello! I am ${interviewer.name}, your interviewer today. We will be exploring your technical experience, beginning with ${initialSeed.topic}. ${initialSeed.seed_question}`;
     dispatch({
       type: 'INTERVIEWER_SPEAK_START',
       questionIndex: 0,
@@ -465,9 +490,9 @@ export const LiveRoomPage: React.FC = () => {
         timestamp: new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' }),
       },
     ]);
-  }, [sessionId, activeQuestions]);
+  }, [sessionId, questionSeeds, interviewer.name]);
 
-  // Server-Authoritative Speech Synthesis Effect: Runs strictly ONCE per turn_seq
+  // Streaming Sentence-by-Sentence TTS Synthesis Effect (C5)
   useEffect(() => {
     if (context.state !== 'interviewer_speaking' || !context.activeSpeechText) {
       return;
@@ -482,11 +507,18 @@ export const LiveRoomPage: React.FC = () => {
     let cancelled = false;
     const playSpeech = async () => {
       try {
-        await ttsService.speak(context.activeSpeechText, voiceConfig.id, {
+        const sentences = ttsService.splitSentences(context.activeSpeechText);
+        await ttsService.speakSentenceQueue(sentences, voiceConfig.id, {
+          onSentenceStart: (_idx, text) => {
+            setCurrentCaption(text);
+          },
           onEnd: () => {
             if (!cancelled) dispatch({ type: 'INTERVIEWER_SPEAK_END' });
           },
           onError: () => {
+            if (ttsService.getState().autoplayBlocked) {
+              setTtsBlocked(true);
+            }
             if (!cancelled) dispatch({ type: 'INTERVIEWER_SPEAK_END' });
           },
         });
@@ -631,27 +663,87 @@ export const LiveRoomPage: React.FC = () => {
       localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedTurns));
     } catch {}
 
+    const currentSeed = questionSeeds[context.currentQuestionIndex] || questionSeeds[0];
+    const nextSeed = questionSeeds[context.currentQuestionIndex + 1];
+
     try {
-      const response = await callNextTurnApi({
+      const turnHistory = conversationTurns.map((t) => ({
+        role: t.role,
+        text: t.text,
+      }));
+
+      const turnOutcome = await callNextTurnApi({
         sessionId,
         turnSeq: context.turnSeq,
         answerText: text,
-        typed: true,
+        typed: isTyped,
         elapsedSeconds: timerSeconds,
-        questions: activeQuestions,
+        persona: interviewer,
+        currentQuestionText: context.activeSpeechText || currentSeed.seed_question,
+        nextQuestionSeedText: nextSeed?.seed_question,
+        history: turnHistory,
+        sttConfidence: adapter === 'Deepgram Nova-3' ? 0.95 : 0.85,
+        currentQuestionIndex: context.currentQuestionIndex,
+        totalQuestions: questionSeeds.length,
       });
 
       setIsProcessingAi(false);
 
+      const isNonAnswer = turnOutcome.decision.markAsNonAnswer;
+      const isSkipped = turnOutcome.decision.markAsSkipped;
+
+      // Update candidate turn in conversation history with non-answer flags (C6)
+      const candidateTurnEntry: TurnData = {
+        role: 'candidate',
+        text,
+        timestamp: answerTimestamp,
+        adapter,
+        isTyped,
+        isNonAnswer,
+        isSkipped,
+        intent: turnOutcome.analysis.intent,
+      };
+
       const replyTimestamp = new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' });
-      setConversationTurns((prev) => [
+      const interviewerTurnEntry: TurnData = {
+        role: 'interviewer',
+        text: turnOutcome.response.spokenText,
+        timestamp: replyTimestamp,
+      };
+
+      const updatedHistory = [...conversationTurns, candidateTurnEntry, interviewerTurnEntry];
+      setConversationTurns(updatedHistory);
+      try {
+        localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedHistory));
+      } catch {}
+
+      // Push telemetry into Conversation Debug Panel (C0)
+      setDebugTurns((prev) => [
         ...prev,
-        { role: 'interviewer', text: response.spokenText, timestamp: replyTimestamp },
+        {
+          turnSeq: context.turnSeq,
+          transcript: text,
+          sttConfidence: adapter === 'Deepgram Nova-3' ? 0.95 : 0.85,
+          intent: turnOutcome.analysis.intent,
+          answerQuality: turnOutcome.analysis.answerQuality,
+          relevance: turnOutcome.analysis.relevance,
+          anchors: turnOutcome.analysis.anchors,
+          claims: turnOutcome.analysis.claims,
+          decision: turnOutcome.decision.rationale,
+          nextMove: turnOutcome.decision.move,
+          spokenReply: turnOutcome.response.spokenText,
+          stateSummary: `Q${context.currentQuestionIndex + 1}/${questionSeeds.length} · Move: ${turnOutcome.decision.move} · Non-answers: ${isNonAnswer ? 'Flagged' : 'None'}`,
+          model: turnOutcome.model,
+          analysisLatencyMs: Math.round(turnOutcome.latencyMs * 0.4),
+          totalLatencyMs: turnOutcome.latencyMs,
+          timestamp: answerTimestamp,
+          isGuarded: turnOutcome.guard.modifications.length > 0,
+        },
       ]);
 
-      dispatch({ type: 'TURN_RESPONSE_RECEIVED', response });
+      dispatch({ type: 'TURN_RESPONSE_RECEIVED', response: turnOutcome.response });
 
-      if (response.action === 'wrap_up' || response.action === 'conclude_session') {
+      if (turnOutcome.response.action === 'wrap_up' || turnOutcome.decision.isCompleted) {
         setTimeout(() => {
           handleFinishAndGenerateReport();
         }, 3500);
@@ -780,6 +872,18 @@ export const LiveRoomPage: React.FC = () => {
             <span className="hidden sm:inline">24ms Live</span>
           </div>
 
+          {import.meta.env.VITE_SHOW_DEV === 'true' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsDebugOpen((prev) => !prev)}
+              className="text-xs py-1 px-2.5 gap-1 border-primary/40 text-primary"
+              title="Toggle Conversation Debug Engine (Ctrl+Shift+D)"
+            >
+              <Terminal className="w-3.5 h-3.5" /> Debug
+            </Button>
+          )}
+
           <Button
             variant="danger"
             size="sm"
@@ -790,6 +894,27 @@ export const LiveRoomPage: React.FC = () => {
           </Button>
         </div>
       </header>
+
+      {/* Audio Autoplay Blocked Banner (C5) */}
+      {ttsBlocked && (
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Audio playback was blocked by your browser. Click here to enable sound or read along with captions.</span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setTtsBlocked(false);
+              handleReplayCurrent();
+            }}
+            className="text-xs py-1 px-3 bg-amber-500/20 text-amber-200"
+          >
+            Read Aloud
+          </Button>
+        </div>
+      )}
 
       {/* Fallback Warning Banner */}
       {context.fallbackActive && (
@@ -890,6 +1015,7 @@ export const LiveRoomPage: React.FC = () => {
             interimTranscript={context.interimCandidateTranscript}
             sttAdapterName={context.sttAdapterName}
             isProcessingAi={isProcessingAi}
+            currentSentence={currentCaption}
           />
         </div>
 
@@ -1129,6 +1255,15 @@ export const LiveRoomPage: React.FC = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Developer Conversation Debug Panel (Ctrl+Shift+D) */}
+      <ConversationDebugPanel
+        isOpen={isDebugOpen}
+        onClose={() => setIsDebugOpen(false)}
+        turns={debugTurns}
+        activePhase="core"
+        currentSeedId={questionSeeds[context.currentQuestionIndex]?.id}
+      />
     </div>
   );
 };

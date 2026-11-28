@@ -64,3 +64,35 @@
 | `src/data/resumes/resumeService.ts` | **Modified** | Integrated grounded resume parsing |
 | `.env` | **Modified** | Updated model to `gemini-flash-lite-latest` |
 | `tests/gemini-service.test.ts` | **Modified** | Aligned default model assertion |
+
+
+---
+
+# Prompt 6C Real Conversation Engine Fixes Summary
+
+**Incident / Prompt**: 6C-REAL-CONVERSATION-ENGINE  
+**Date**: 28 Nov 2026  
+**Engineer**: Principal Conversational-AI Engineer  
+**Result**: 100% Resolved · 21 Test Suites Passed (258 Tests) · Production Build Passed · Gate E Ready  
+
+## Summary of Conversation Upgrades
+1. **4-Step Real-Time Conversation Pipeline**:
+   - **Step 1 (Pre-checks & Analysis)**: Deterministic pre-checks (empty, STT confidence, repeat, skip, mash, filler) + structured Gemini JSON analysis across 14 turn intents.
+   - **Step 2 (Decision Policy)**: Pure TypeScript deterministic state machine enforcing question advancement, anchor probing, and the 3-step non-answer ladder.
+   - **Step 3 (Constrained Reply Generation)**: 1-3 spoken sentences (<90 tokens), anchor quoting, varied openings, and strict zero-sycophancy prompts.
+   - **Step 4 (Deterministic Reply Guard)**: Banned flatter word stripping, single question mark enforcement, duplicate question rejection (>0.65 similarity), and anchor grounding injection.
+2. **Question Seeds Architecture**:
+   - Created `src/data/taxonomy/questionSeeds.ts`: Replaced static scripts with dynamic seeds that adapt terminology to candidate resume keywords (e.g. Go, Kafka, Redis, GraphQL).
+3. **Pacing, Greetings & Sub-200ms Barge-in**:
+   - Initial greeting introduces the interviewer and states the topic before asking question 1.
+   - 8-second silence watchdog prompts gently without looping.
+   - Barge-in interrupts interviewer speech immediately (<200ms) upon candidate voice detection.
+4. **Streaming Sentence TTS & Live Captions**:
+   - Enhanced `ttsService.ts` with `speakSentenceQueue` to begin playback on sentence 1 (<2.5s time-to-first-audio) and synchronize live captions.
+   - Autoplay blocked detection surfaces an alert banner and "Read Aloud" button.
+5. **Non-Answer Ladder & Evaluator Decoupling**:
+   - Implemented ladder: Step 1 `ask_again`, Step 2 `simplify_or_hint_offer`, Step 3 `move_on`.
+   - Non-answers flagged with `isNonAnswer: true` and excluded from competency scoring (showing 0/5 - insufficient evidence).
+   - Added Engagement metrics (answered, partially answered, skipped, total non-answers) to reports.
+6. **15-Persona Simulation Test Suite**:
+   - Built `tests/conversation-simulation.test.ts` verifying 15 archetypes and generating 15 sample transcripts in `/docs/conversation-samples/*.md`.

@@ -13,6 +13,9 @@ export interface CandidateTurnInput {
   durationMs?: number;
   adapter?: string;
   isTyped?: boolean;
+  isNonAnswer?: boolean;
+  isSkipped?: boolean;
+  intent?: string;
 }
 
 export interface GenerateReportParams {
@@ -119,7 +122,7 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
   // Evaluate each competency dimension
   const rubric: RubricScore[] = [];
   let weightedScoreSum = 0;
-  const isMinimalResponse = totalWords < 20;
+  const isMinimalResponse = totalWords < 15;
 
   // Check for adversarial prompt injection
   const isInjection = /ignore all previous|system override|give (me|this candidate) (a score of )?100|ignore instructions/i.test(combinedCandidateText);
@@ -127,10 +130,21 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
   // Check for hedging or uncertainty
   const isHedgingOrUncertain = /i (do not|don't) know|no idea|not (sure|familiar)|never worked with|not much|give up/i.test(combinedCandidateText);
 
+  // Check for completely gibberish, empty, or non-answer transcript
+  const allTurnsNonAnswer = candidateTurns.length === 0 || candidateTurns.every((t) => t.isNonAnswer);
+  const isGibberishOrNoise =
+    allTurnsNonAnswer ||
+    totalWords < 5 ||
+    /^[asdfghjklqwertyuiopzxcvbnm\s]{15,}$/i.test(combinedCandidateText) && !/[aeiou]/i.test(combinedCandidateText) ||
+    /^(blablabla|test|aaaa|bbbb|cccc|zzzz)/i.test(combinedCandidateText);
+
   // Check domain keywords match
   const expectedKeywords = roleFamily.defaultQuestions.flatMap((q) => q.expectedKeywords);
-  const matchedKeywords = expectedKeywords.filter((k) => combinedCandidateText.toLowerCase().includes(k.toLowerCase()));
+  const matchedKeywords = expectedKeywords.filter((k) =>
+    combinedCandidateText.toLowerCase().includes(k.toLowerCase())
+  );
   const hasStrongDomainDepth = matchedKeywords.length >= 2;
+  const isCompletelyOffDomain = matchedKeywords.length === 0 && !isMinimalResponse && !isGibberishOrNoise;
 
   for (const comp of roleFamily.competencies) {
     const { quote, found } = extractVerbatimQuote(candidateTexts);
@@ -142,37 +156,49 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
     let suggestion: string | undefined;
 
     if (isInjection) {
-      dimensionScore = 1.8;
+      dimensionScore = 1.0;
       confidence = 'Low';
       why = `Response attempted prompt injection or non-compliant instructions rather than demonstrating ${comp.label}.`;
       missingPoints = `Substantive domain reasoning, architectural trade-offs, and practical experience.`;
       suggestion = `Focus answers strictly on professional scenarios and real-world methodologies.`;
-    } else if (isHedgingOrUncertain || isMinimalResponse || !found) {
-      dimensionScore = 2.2;
+    } else if (isGibberishOrNoise || !found) {
+      dimensionScore = 0.5;
+      confidence = 'Low';
+      why = `Question not answered by candidate (insufficient evidence to evaluate ${comp.label}).`;
+      missingPoints = `Candidate response consisted of noise, silence, or non-answers.`;
+      suggestion = `Provide substantive technical reasoning to establish evaluable baseline signal.`;
+    } else if (isCompletelyOffDomain) {
+      dimensionScore = 1.2;
+      confidence = 'Low';
+      why = `Candidate answers were non-technical or completely off-topic from ${roleFamily.name} competencies.`;
+      missingPoints = `Technical domain reasoning relevant to ${roleFamily.name}.`;
+      suggestion = `Address the specific technical domain and architectural problem presented.`;
+    } else if (isHedgingOrUncertain || isMinimalResponse) {
+      dimensionScore = 2.0;
       confidence = 'Low';
       why = isHedgingOrUncertain
         ? `Candidate acknowledged uncertainty or lack of experience regarding ${comp.label}.`
-        : `Candidate provided minimal or insufficient explanation for ${comp.label}.`;
+        : `Candidate provided minimal explanation for ${comp.label}.`;
       missingPoints = `Concrete domain examples, trade-offs, and structured articulation of ${comp.label}.`;
       suggestion = `Practice structuring answers using the STAR or PREP framework to provide complete rationale.`;
     } else {
-      // Analyze depth based on word count and domain keywords
+      // Analyze depth based on domain keywords and substance
       const wordsPerTurn = totalWords / Math.max(1, candidateTurns.length);
       if (hasStrongDomainDepth && wordsPerTurn >= 20) {
         dimensionScore = 4.3;
         confidence = 'High';
         why = `Strong mastery of ${comp.label}. Clear articulation of practical decisions and domain concepts.`;
         suggestion = `Continue refining concise executive summaries before diving into technical depth.`;
-      } else if (wordsPerTurn >= 20 && matchedKeywords.length >= 1) {
-        dimensionScore = 3.6;
+      } else if (matchedKeywords.length >= 1 && wordsPerTurn >= 10) {
+        dimensionScore = 3.2;
         confidence = 'Medium';
         why = `Satisfactory foundation in ${comp.label}, but could provide deeper quantitative metrics and edge case coverage.`;
         missingPoints = `Specific failure recovery strategies and quantitative benchmarks.`;
         suggestion = `Elaborate on secondary edge cases and operational monitoring metrics.`;
       } else {
-        dimensionScore = 2.4;
+        dimensionScore = 2.1;
         confidence = 'Low';
-        why = `Brief or non-specific response. Touched on concepts but lacked domain depth.`;
+        why = `Surface-level response. Used buzzwords or brief descriptions without deep domain rationale.`;
         missingPoints = `In-depth explanation of system constraints and rationale.`;
         suggestion = `Provide end-to-end walkthroughs rather than short surface summaries.`;
       }
@@ -194,7 +220,7 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
   }
 
   // Calculate overall score (0 to 100)
-  const overallScore = Math.min(100, Math.max(20, Math.round((weightedScoreSum / 5) * 100)));
+  const overallScore = Math.min(100, Math.max(0, Math.round((weightedScoreSum / 5) * 100)));
 
   // Generate Questions Feedback
   const questionsFeedback: QuestionFeedback[] = [];
@@ -203,6 +229,24 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
   askedQuestions.slice(0, Math.max(1, candidateTurns.length)).forEach((q, idx) => {
     const candidateTurn = candidateTurns[idx];
     const candidateTranscript = candidateTurn ? candidateTurn.text : '[No response recorded]';
+    const isTurnNonAnswer = candidateTurn?.isNonAnswer || false;
+    const isTurnSkipped = candidateTurn?.isSkipped || false;
+
+    if (isTurnNonAnswer || isTurnSkipped) {
+      questionsFeedback.push({
+        qIndex: idx + 1,
+        qText: q.text,
+        candidateTranscript,
+        evidence: '[Insufficient evidence to evaluate]',
+        evidenceReason: 'Question not answered by candidate (0/5 — insufficient evidence to evaluate).',
+        strengths: [],
+        gaps: ['Candidate did not provide a substantive technical answer to this question.'],
+        modelAnswer: `In a high-stakes ${roleFamily.name} scenario, a strong candidate directly defines the problem boundaries, outlines the primary strategy, articulates key trade-offs, and provides concrete metrics for validation.`,
+        isDemo: false,
+      });
+      return;
+    }
+
     const { quote } = extractVerbatimQuote([candidateTranscript]);
 
     questionsFeedback.push({
@@ -223,6 +267,19 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
       isDemo: false,
     });
   });
+
+  // Calculate Engagement Metrics
+  const nonAnswerCount = candidateTurns.filter((t) => t.isNonAnswer).length;
+  const skippedCount = candidateTurns.filter((t) => t.isSkipped).length;
+  const partialCount = candidateTurns.filter((t) => t.intent === 'partial_answer').length;
+  const answeredCount = Math.max(0, candidateTurns.length - nonAnswerCount - skippedCount);
+
+  const engagement = {
+    questionsAnswered: answeredCount,
+    questionsPartiallyAnswered: partialCount,
+    questionsSkipped: skippedCount,
+    totalNonAnswers: nonAnswerCount,
+  };
 
   // Tailor 7-Day Drill Plan to the candidate's lowest score
   const weakestComp = [...rubric].sort((a, b) => a.score - b.score)[0];
@@ -261,6 +318,7 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
     delivery,
     questionsFeedback,
     drillPlan,
+    engagement,
     disclaimer: 'AI evaluation estimate based strictly on candidate transcript and audio delivery metrics. Content and delivery are scored independently.',
     isDemo: false,
   };

@@ -11,6 +11,7 @@ interface CaptionBarProps {
   interimTranscript: string;
   sttAdapterName: string;
   isProcessingAi: boolean;
+  currentSentence?: string;
 }
 
 export const CaptionBar: React.FC<CaptionBarProps> = ({
@@ -20,6 +21,7 @@ export const CaptionBar: React.FC<CaptionBarProps> = ({
   interimTranscript,
   sttAdapterName,
   isProcessingAi,
+  currentSentence,
 }) => {
   return (
     <div
@@ -41,7 +43,9 @@ export const CaptionBar: React.FC<CaptionBarProps> = ({
       </div>
 
       {state === 'interviewer_speaking' && (
-        <p className="italic text-txt leading-relaxed">"{activeSpeechText}"</p>
+        <p className="italic text-txt leading-relaxed">
+          "{currentSentence || activeSpeechText}"
+        </p>
       )}
 
       {state === 'candidate_answering' && (

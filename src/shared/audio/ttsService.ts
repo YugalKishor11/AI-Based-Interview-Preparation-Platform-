@@ -14,7 +14,11 @@ export interface TTSState {
   isSpeaking: boolean;
   isLoading: boolean;
   activeVoiceId: string | null;
+  currentSentence: string | null;
+  currentSentenceIndex: number;
+  totalSentences: number;
   error: string | null;
+  autoplayBlocked?: boolean;
 }
 
 export type TTSListener = (state: TTSState) => void;
@@ -35,7 +39,11 @@ class TTSService {
     isSpeaking: false,
     isLoading: false,
     activeVoiceId: null,
+    currentSentence: null,
+    currentSentenceIndex: 0,
+    totalSentences: 0,
     error: null,
+    autoplayBlocked: false,
   };
   private listeners = new Set<TTSListener>();
   private loadedVoices: SpeechSynthesisVoice[] = [];
@@ -158,7 +166,7 @@ class TTSService {
   }
 
   /**
-   * Stops any ongoing playback immediately.
+   * Stops any ongoing playback immediately (<200ms barge-in response).
    */
   public stop(): void {
     this.currentRequestId++;
@@ -169,8 +177,104 @@ class TTSService {
       isSpeaking: false,
       isLoading: false,
       activeVoiceId: null,
+      currentSentence: null,
+      currentSentenceIndex: 0,
+      totalSentences: 0,
       error: null,
     });
+  }
+
+  /**
+   * Splits text into natural sentence chunks for streaming TTS
+   */
+  public splitSentences(text: string): string[] {
+    const raw = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) || [text];
+    return raw.map((s) => s.trim()).filter((s) => s.length > 0);
+  }
+
+  /**
+   * Plays a queue of sentences sequentially, enabling fast Time-To-First-Audio (<2.5s)
+   * and notifying subscribers of the currently playing sentence for closed captions.
+   */
+  public async speakSentenceQueue(
+    sentences: string[],
+    voiceOrPersonaId?: string | null,
+    options?: {
+      onSentenceStart?: (index: number, text: string) => void;
+      onEnd?: () => void;
+      onError?: (err: Error) => void;
+    }
+  ): Promise<void> {
+    if (!sentences || sentences.length === 0) return;
+
+    this.stop();
+    const requestId = this.currentRequestId;
+    const config = getVoiceConfig(voiceOrPersonaId);
+
+    this.setState({
+      isLoading: true,
+      activeVoiceId: config.id,
+      totalSentences: sentences.length,
+      currentSentenceIndex: 0,
+      currentSentence: sentences[0],
+      error: null,
+      autoplayBlocked: false,
+    });
+
+    const availableVoices = await this.initVoices();
+    if (this.currentRequestId !== requestId) return;
+
+    for (let i = 0; i < sentences.length; i++) {
+      if (this.currentRequestId !== requestId) return;
+
+      const sentenceText = sentences[i];
+      this.setState({
+        currentSentenceIndex: i,
+        currentSentence: sentenceText,
+        isSpeaking: true,
+        isLoading: false,
+      });
+      options?.onSentenceStart?.(i, sentenceText);
+
+      await new Promise<void>((resolve) => {
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+          setTimeout(resolve, Math.min(sentenceText.length * 35, 1500));
+          return;
+        }
+
+        try {
+          const utterance = new SpeechSynthesisUtterance(sentenceText);
+          utterance.pitch = config.pitch;
+          utterance.rate = config.rate;
+          utterance.lang = config.lang;
+
+          const matchedVoice = this.matchBrowserVoice(config, availableVoices);
+          if (matchedVoice) utterance.voice = matchedVoice;
+
+          utterance.onend = () => resolve();
+          utterance.onerror = (e) => {
+            if (e.error === 'not-allowed') {
+              this.setState({ autoplayBlocked: true, error: 'Audio autoplay blocked by browser' });
+            }
+            resolve();
+          };
+
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    if (this.currentRequestId === requestId) {
+      this.setState({
+        isSpeaking: false,
+        isLoading: false,
+        activeVoiceId: null,
+        currentSentence: null,
+      });
+      options?.onEnd?.();
+    }
   }
 
   /**
