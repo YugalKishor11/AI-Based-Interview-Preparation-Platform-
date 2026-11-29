@@ -17,13 +17,18 @@ import { useAudioLevel } from '../../shared/hooks/useAudioLevel';
 import { SEED_PERSONAS } from '../../data/mock/seed';
 import { ttsService } from '../../shared/audio/ttsService';
 import { getVoiceConfig } from '../../shared/audio/voiceRegistry';
-import { isGeminiConfigured } from '../../shared/ai/geminiService';
+import { isGeminiConfigured, getGeminiModel } from '../../shared/ai/geminiService';
 import { getSupabaseCredentials, isSupabaseConfigured, supabase } from '../../data/supabase/client';
 import { normalizeQuestionText } from '../../../supabase/functions/_shared/repeatGuard';
 import { getTailoredQuestions, findRoleFamily, RoleQuestion } from '../../data/taxonomy/roleFamilies';
 import { generateDynamicReport } from '../../data/reports/reportGenerator';
 import { conversationEngine } from '../../shared/ai/conversationEngine';
-import { selectQuestionSeeds, QuestionSeed } from '../../data/taxonomy/questionSeeds';
+import { CandidateProfile } from '../../data/contracts/resumeProfile';
+import { getRolePack } from '../../data/taxonomy/rolePacks';
+import { InterviewBrief, buildInterviewBrief } from '../../shared/ai/interviewBrief';
+import { CoverageState, createInitialCoverage, formatCurrentTopicBadge, getNextThreadHint } from '../../shared/ai/coverageTracker';
+import { generateWarmOpening } from '../../shared/ai/openingGenerator';
+import { deduplicateSpeech, mergeSpeechTurn } from '../../shared/audio/stt/speechDeduplication';
 import { ConversationDebugPanel, TurnDebugData } from './ConversationDebugPanel';
 import {
   Mic,
@@ -43,32 +48,8 @@ import {
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../shared/ui/Dialog';
 
-export const SCRIPTED_QUESTIONS = [
-  {
-    qIndex: 1,
-    text: 'Design a high-throughput, multi-tenant distributed rate limiter supporting 500,000 req/sec across global regions.',
-  },
-  {
-    qIndex: 2,
-    text: 'How do you mitigate clock skew and synchronized time windows across geographically dispersed nodes without heavy two-phase locking?',
-  },
-  {
-    qIndex: 3,
-    text: 'If your primary Redis cluster partitions or degrades past 15ms latency, how does your reverse proxy degrade gracefully?',
-  },
-  {
-    qIndex: 4,
-    text: 'How would you architect the underlying persistence schema and write-ahead log to support multi-region write replication while maintaining p99 read latency under 10ms?',
-  },
-  {
-    qIndex: 5,
-    text: 'What distributed tracing, cardinality management, and alerting thresholds would you configure to detect silent data corruption or partition storms?',
-  },
-  {
-    qIndex: 6,
-    text: 'Finally, walk me through the trade-offs between mutual TLS termination at the edge versus hop-by-hop mesh encryption under peak load.',
-  },
-];
+// Deprecated legacy bank stub removed. Prompt 6E Conversation-First Interview Brief active.
+export const SCRIPTED_QUESTIONS: Array<{ qIndex: number; text: string }> = [];
 
 interface ConversationTurn {
   role: 'interviewer' | 'candidate';
@@ -76,7 +57,7 @@ interface ConversationTurn {
   timestamp: string;
 }
 
-// Real-time Conversation Engine Adapter
+// Real-time Conversation Engine Adapter (Prompt 6E Conversation-First)
 async function callNextTurnApi(params: {
   sessionId: string;
   turnSeq: number;
@@ -90,6 +71,9 @@ async function callNextTurnApi(params: {
   sttConfidence?: number;
   currentQuestionIndex: number;
   totalQuestions: number;
+  brief?: InterviewBrief;
+  coverage?: CoverageState;
+  candidateProfile?: CandidateProfile | null;
 }): Promise<{
   response: NextTurnResponse;
   analysis: any;
@@ -97,6 +81,9 @@ async function callNextTurnApi(params: {
   guard: any;
   latencyMs: number;
   model: string;
+  updatedCoverage?: CoverageState;
+  currentTopicTitle?: string;
+  sourceTag?: string;
 }> {
   const resumeKey = `prepsphere_resumable_${params.sessionId}`;
   let resumableState: ResumableInterviewState = {
@@ -141,6 +128,9 @@ async function callNextTurnApi(params: {
     timeRemainingSeconds: Math.max(0, 1800 - params.elapsedSeconds),
     offTopicCount: resumableState.off_topic_count || 0,
     recentOpenings: resumableState.recent_openings || [],
+    brief: params.brief,
+    coverage: params.coverage,
+    candidateProfile: params.candidateProfile,
   });
 
   const nextPos = result.decision.advanceQuestion
@@ -211,6 +201,9 @@ async function callNextTurnApi(params: {
     guard: result.guard,
     latencyMs: result.latencyMs,
     model: result.model,
+    updatedCoverage: result.updatedCoverage,
+    currentTopicTitle: result.currentTopicTitle,
+    sourceTag: result.sourceTag,
   };
 }
 
@@ -250,31 +243,60 @@ export const LiveRoomPage: React.FC = () => {
   const silenceWatchdogRef = useRef<any>(null);
   const isCandidateSpeakingRef = useRef<boolean>(false);
 
-  // Dynamic Question Seeds Architecture adapted to Candidate Resume Skills (C3)
-  const [questionSeeds] = useState<QuestionSeed[]>(() => {
-    let targetRole = 'Staff Software Engineer';
-    let skills: string[] = [];
+  const lastSubmittedAnswerRef = useRef<{ text: string; time: number } | null>(null);
+
+  // Candidate Profile Resolution (Prompt 6E: E1)
+  const [candidateProfile] = useState<CandidateProfile | null>(() => {
+    try {
+      const perSession = localStorage.getItem(`prepsphere_profile_${sessionId}`);
+      if (perSession) return JSON.parse(perSession);
+      const planStr = localStorage.getItem(`prepsphere_plan_${sessionId}`) || localStorage.getItem('prepsphere_current_plan');
+      if (planStr) {
+        const parsed = JSON.parse(planStr);
+        if (parsed.candidateProfile) return parsed.candidateProfile;
+      }
+      const stored = localStorage.getItem('prepsphere_candidate_profile');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Conversation-First Interview Brief & Coverage Tracker (Prompt 6E: E1)
+  const [brief] = useState<InterviewBrief>(() => {
+    let targetRole = 'AI / Machine Learning Engineer';
+    let level = 'Senior';
+    let duration = 30;
     try {
       const planStr = localStorage.getItem(`prepsphere_plan_${sessionId}`) || localStorage.getItem('prepsphere_current_plan');
       if (planStr) {
         const parsed = JSON.parse(planStr);
         if (parsed.targetRole) targetRole = parsed.targetRole;
-      }
-      const techStr = localStorage.getItem('prepsphere_resume_tech');
-      if (techStr) {
-        skills = JSON.parse(techStr);
+        if (parsed.experienceLevel) level = parsed.experienceLevel;
+        if (parsed.durationMinutes) duration = parsed.durationMinutes;
       }
     } catch { }
-    return selectQuestionSeeds({ roleFamily: targetRole, candidateSkills: skills, count: 5 });
+    return buildInterviewBrief({
+      sessionId,
+      profile: candidateProfile,
+      roleTitle: targetRole,
+      experienceLevel: level,
+      durationMinutes: duration,
+    });
   });
 
-  const activeQuestions: RoleQuestion[] = questionSeeds.map((seed, idx) => ({
-    id: seed.id,
+  const [coverage, setCoverage] = useState<CoverageState>(() => createInitialCoverage(brief));
+  const rolePack = getRolePack(brief.roleFamily);
+  const tabLabel = rolePack.tabLabel || 'Notes & Equations';
+
+  // Map threads to RoleQuestion structure for downstream report compatibility
+  const activeQuestions: RoleQuestion[] = brief.threads.map((thread, idx) => ({
+    id: thread.id,
     position: idx + 1,
-    topic: seed.topic,
-    text: seed.seed_question,
-    guidance: seed.intent,
-    expectedKeywords: seed.private_good_answer_signals,
+    topic: thread.title,
+    text: thread.resumeEvidenceSnippet || thread.whyItMatters,
+    guidance: thread.depthLadder.senior,
+    expectedKeywords: thread.probingAngles,
   }));
 
   // Room state
@@ -319,7 +341,7 @@ export const LiveRoomPage: React.FC = () => {
       dispatch({ type: 'SET_STT_ADAPTER_NAME', name: adapter.getName() });
 
       adapter.onPartial((partialText) => {
-        accumulatedSpeechRef.current = partialText;
+        // Partial text is strictly isolated to live captions preview (E8)
         dispatch({ type: 'SET_INTERIM_TRANSCRIPT', text: partialText });
         if (silenceTimerRef.current) {
           clearTimeout(silenceTimerRef.current);
@@ -333,7 +355,8 @@ export const LiveRoomPage: React.FC = () => {
       });
 
       adapter.onFinal((turn) => {
-        accumulatedSpeechRef.current = (accumulatedSpeechRef.current + ' ' + turn.text).trim();
+        // Append final chunk without boundary duplicates using mergeSpeechTurn (E8)
+        accumulatedSpeechRef.current = mergeSpeechTurn(accumulatedSpeechRef.current, turn.text);
         dispatch({ type: 'SET_INTERIM_TRANSCRIPT', text: accumulatedSpeechRef.current });
         if (silenceWatchdogRef.current) {
           clearTimeout(silenceWatchdogRef.current);
@@ -474,23 +497,28 @@ export const LiveRoomPage: React.FC = () => {
       } catch { }
     }
 
-    // Initial Turn (Turn 0) with Warm Professional Greeting (C4)
-    const initialSeed = questionSeeds[0];
-    const initialText = `Hello! I am ${interviewer.name}, your interviewer today. We will be exploring your technical experience, beginning with ${initialSeed.topic}. ${initialSeed.seed_question}`;
+    // Initial Turn (Turn 0) with Warm Professional Greeting (Prompt 6E: E2)
+    const opening = generateWarmOpening({
+      personaName: interviewer.name,
+      candidateName: candidateProfile?.name,
+      profile: candidateProfile,
+      brief,
+    });
     dispatch({
       type: 'INTERVIEWER_SPEAK_START',
       questionIndex: 0,
       turnSeq: 0,
-      text: initialText,
+      text: opening.spokenText,
     });
     setConversationTurns([
       {
         role: 'interviewer',
-        text: initialText,
+        text: opening.spokenText,
+        sourceTag: opening.sourceTag,
         timestamp: new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' }),
       },
     ]);
-  }, [sessionId, questionSeeds, interviewer.name]);
+  }, [sessionId, interviewer.name, candidateProfile, brief]);
 
   // Streaming Sentence-by-Sentence TTS Synthesis Effect (C5)
   useEffect(() => {
@@ -576,7 +604,9 @@ export const LiveRoomPage: React.FC = () => {
     }
     dispatch({ type: 'MIC_STATE_CHANGE', micState: 'off' });
 
-    const spoken = accumulatedSpeechRef.current.trim();
+    // Defensive collapse of boundary echo loops & repeated phrases (E8)
+    const spoken = deduplicateSpeech(accumulatedSpeechRef.current.trim());
+    accumulatedSpeechRef.current = '';
     if (spoken) {
       handleSubmitAnswer(spoken, sttAdapterRef.current?.getName() || 'Browser Recognition', false);
     } else {
@@ -636,10 +666,22 @@ export const LiveRoomPage: React.FC = () => {
 
   // Candidate Submits an Answer -> Server Decides Follow-up vs Next Question
   const handleSubmitAnswer = async (text: string, adapter?: string, isTyped = false) => {
-    if (!text.trim()) return;
+    const cleanText = deduplicateSpeech(text.trim());
+    if (!cleanText) return;
+
+    // Duplicate submission guard within 2000ms window (Prompt 6E: E8)
+    const now = Date.now();
+    if (lastSubmittedAnswerRef.current && (now - lastSubmittedAnswerRef.current.time < 2000)) {
+      if (lastSubmittedAnswerRef.current.text === cleanText) {
+        console.debug('Ignoring duplicate answer submission within 2s window');
+        return;
+      }
+    }
+    lastSubmittedAnswerRef.current = { text: cleanText, time: now };
+
     const answerTimestamp = new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' });
 
-    dispatch({ type: 'CANDIDATE_SUBMIT_ANSWER', text, adapter });
+    dispatch({ type: 'CANDIDATE_SUBMIT_ANSWER', text: cleanText, adapter });
     setTypedAnswer('');
     setShowTypeModal(false);
     setIsProcessingAi(true);
@@ -656,15 +698,12 @@ export const LiveRoomPage: React.FC = () => {
 
     const updatedTurns: TurnData[] = [
       ...conversationTurns,
-      { role: 'candidate', text, timestamp: answerTimestamp, adapter, isTyped },
+      { role: 'candidate', text: cleanText, timestamp: answerTimestamp, adapter, isTyped },
     ];
     setConversationTurns(updatedTurns);
     try {
       localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedTurns));
     } catch { }
-
-    const currentSeed = questionSeeds[context.currentQuestionIndex] || questionSeeds[0];
-    const nextSeed = questionSeeds[context.currentQuestionIndex + 1];
 
     try {
       const turnHistory = conversationTurns.map((t) => ({
@@ -675,17 +714,23 @@ export const LiveRoomPage: React.FC = () => {
       const turnOutcome = await callNextTurnApi({
         sessionId,
         turnSeq: context.turnSeq,
-        answerText: text,
+        answerText: cleanText,
         typed: isTyped,
         elapsedSeconds: timerSeconds,
         persona: interviewer,
-        currentQuestionText: context.activeSpeechText || currentSeed.seed_question,
-        nextQuestionSeedText: nextSeed?.seed_question,
+        currentQuestionText: context.activeSpeechText || brief.threads[0]?.title || '',
         history: turnHistory,
         sttConfidence: adapter === 'Deepgram Nova-3' ? 0.95 : 0.85,
         currentQuestionIndex: context.currentQuestionIndex,
-        totalQuestions: questionSeeds.length,
+        totalQuestions: brief.threads.length,
+        brief,
+        coverage,
+        candidateProfile,
       });
+
+      if (turnOutcome.updatedCoverage) {
+        setCoverage(turnOutcome.updatedCoverage);
+      }
 
       setIsProcessingAi(false);
 
@@ -708,6 +753,7 @@ export const LiveRoomPage: React.FC = () => {
       const interviewerTurnEntry: TurnData = {
         role: 'interviewer',
         text: turnOutcome.response.spokenText,
+        sourceTag: turnOutcome.sourceTag,
         timestamp: replyTimestamp,
       };
 
@@ -717,12 +763,12 @@ export const LiveRoomPage: React.FC = () => {
         localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedHistory));
       } catch { }
 
-      // Push telemetry into Conversation Debug Panel (C0)
+      // Push telemetry into Conversation Debug Panel (C0 & E0)
       setDebugTurns((prev) => [
         ...prev,
         {
           turnSeq: context.turnSeq,
-          transcript: text,
+          transcript: cleanText,
           sttConfidence: adapter === 'Deepgram Nova-3' ? 0.95 : 0.85,
           intent: turnOutcome.analysis.intent,
           answerQuality: turnOutcome.analysis.answerQuality,
@@ -732,7 +778,7 @@ export const LiveRoomPage: React.FC = () => {
           decision: turnOutcome.decision.rationale,
           nextMove: turnOutcome.decision.move,
           spokenReply: turnOutcome.response.spokenText,
-          stateSummary: `Q${context.currentQuestionIndex + 1}/${questionSeeds.length} · Move: ${turnOutcome.decision.move} · Non-answers: ${isNonAnswer ? 'Flagged' : 'None'}`,
+          stateSummary: `Thread: ${turnOutcome.currentTopicTitle || 'Active'} · Move: ${turnOutcome.decision.move} · Non-answers: ${isNonAnswer ? 'Flagged' : 'None'}`,
           model: turnOutcome.model,
           analysisLatencyMs: Math.round(turnOutcome.latencyMs * 0.4),
           totalLatencyMs: turnOutcome.latencyMs,
@@ -752,16 +798,17 @@ export const LiveRoomPage: React.FC = () => {
       console.warn('Next-turn call exception, progressing safely:', err);
       setIsProcessingAi(false);
 
-      // Deterministic progression fallback (never loops on current question)
-      const nextPos = Math.min(context.currentQuestionIndex + 1, activeQuestions.length - 1);
-      const isWrapUp = context.currentQuestionIndex >= activeQuestions.length - 1;
-      const nextQ = activeQuestions[nextPos] || activeQuestions[0];
+      // Deterministic conversation-first progression fallback (E1)
+      const nextHint = getNextThreadHint(coverage, brief) || brief.threads[0];
+      const isWrapUp = context.currentQuestionIndex >= brief.threads.length - 1;
+      const fallbackText = isWrapUp
+        ? 'Thank you for sharing your experience and technical depth today. That concludes our interview session. Let us wrap up so you can review your evaluation report.'
+        : `Let's focus on ${nextHint.title}. Could you walk me through what you built and how you verified it?`;
+
       const fallbackResponse: NextTurnResponse = {
         action: isWrapUp ? 'wrap_up' : 'next_question',
-        spokenText: isWrapUp
-          ? 'Thank you for walking me through your background and responses. That concludes our planned interview questions today. Let us wrap up so you can review your performance report.'
-          : `Understood. Moving forward to our next question: ${nextQ.text}`,
-        position: nextPos,
+        spokenText: fallbackText,
+        position: Math.min(context.currentQuestionIndex + 1, brief.threads.length - 1),
         turnSeq: context.turnSeq + 1,
         reason: 'error_fallback',
         timeRemainingSeconds: Math.max(0, 1800 - timerSeconds),
@@ -775,42 +822,45 @@ export const LiveRoomPage: React.FC = () => {
     }
   };
 
-  const handleNextQuestion = () => {
+  const handleNextTopic = () => {
     ttsService.stop();
-    const isLast = context.currentQuestionIndex >= activeQuestions.length - 1;
-    if (isLast) {
+    const nextHint = getNextThreadHint(coverage, brief);
+    if (!nextHint) {
       handleFinishAndGenerateReport();
-    } else {
-      const nextPos = context.currentQuestionIndex + 1;
-      const nextQ = activeQuestions[nextPos] || activeQuestions[0];
-      const newTurnSeq = context.turnSeq + 1;
-      const resp: NextTurnResponse = {
-        action: 'next_question',
-        spokenText: nextQ.text,
-        position: nextPos,
-        turnSeq: newTurnSeq,
-        questionId: `q-${nextPos}`,
-        reason: 'candidate_next_action',
-        timeRemainingSeconds: Math.max(0, 1800 - timerSeconds),
-      };
-      dispatch({ type: 'TURN_RESPONSE_RECEIVED', response: resp });
-
-      try {
-        const resumeKey = `prepsphere_resumable_${sessionId}`;
-        const existing = localStorage.getItem(resumeKey);
-        const parsed = existing ? JSON.parse(existing) : {};
-        localStorage.setItem(
-          resumeKey,
-          JSON.stringify({
-            ...parsed,
-            turn_seq: newTurnSeq,
-            position: nextPos,
-            active_question_text: nextQ.text,
-            is_completed: false,
-          })
-        );
-      } catch { }
+      return;
     }
+    const nextPos = Math.min(context.currentQuestionIndex + 1, brief.threads.length - 1);
+    const newTurnSeq = context.turnSeq + 1;
+    const transitionText = `Let's move on to our next area: ${nextHint.title}. Could you walk me through your technical ownership and key decisions on that?`;
+
+    const resp: NextTurnResponse = {
+      action: 'next_question',
+      spokenText: transitionText,
+      position: nextPos,
+      turnSeq: newTurnSeq,
+      questionId: nextHint.id,
+      reason: 'candidate_next_action',
+      timeRemainingSeconds: Math.max(0, 1800 - timerSeconds),
+    };
+
+    const replyTimestamp = new Date().toLocaleTimeString([], { minute: '2-digit', second: '2-digit' });
+    setConversationTurns((prev) => [
+      ...prev,
+      {
+        role: 'interviewer',
+        text: transitionText,
+        sourceTag: nextHint.sourceLabel,
+        timestamp: replyTimestamp,
+      },
+    ]);
+
+    setCoverage((prev) => ({
+      ...prev,
+      activeThreadId: nextHint.id,
+      threads: prev.threads.map((t) => (t.id === nextHint.id && t.status === 'untouched' ? { ...t, status: 'opened' } : t)),
+    }));
+
+    dispatch({ type: 'TURN_RESPONSE_RECEIVED', response: resp });
   };
 
   const formatTimer = (totalSeconds: number) => {
@@ -821,9 +871,10 @@ export const LiveRoomPage: React.FC = () => {
 
   const activeSpeechText =
     context.activeSpeechText ||
-    activeQuestions[context.currentQuestionIndex]?.text ||
-    activeQuestions[0]?.text ||
+    brief.threads[0]?.title ||
     '';
+
+  const currentTopic = formatCurrentTopicBadge(coverage);
 
   return (
     <div className="flex-1 flex flex-col h-screen overflow-hidden text-txt">
@@ -832,7 +883,7 @@ export const LiveRoomPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <Badge variant={isGeminiLive ? 'ai' : 'demo'} className="flex items-center gap-1.5">
             <Bot className="w-3.5 h-3.5 text-primary" />
-            <span>{isGeminiLive ? 'Gemini 3.8 Flash Live' : 'Gemini 3.8 Flash Agent'}</span>
+            <span>{isGeminiLive ? getGeminiModel().toUpperCase() : 'DEMO AGENT'}</span>
           </Badge>
 
           {/* Voice Selector */}
@@ -856,12 +907,16 @@ export const LiveRoomPage: React.FC = () => {
             </select>
           </div>
 
-          <span className="text-xs font-mono text-txt-muted hidden md:inline">
-            Question {context.currentQuestionIndex + 1} of {activeQuestions.length}
+          <span className="text-xs font-mono text-txt-muted hidden md:inline truncate max-w-xs" title={currentTopic.topicTitle}>
+            Topic {currentTopic.topicNumber} of {brief.threads.length} · {currentTopic.topicTitle}
           </span>
         </div>
 
         <div className="flex items-center gap-4">
+          <span className="text-[11px] font-mono text-txt-muted px-2 py-0.5 rounded bg-surface border border-border/20 hidden lg:inline">
+            {context.sttAdapterName || 'Browser Recognition'}
+          </span>
+
           <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-txt">
             <Clock className="w-3.5 h-3.5 text-secondary" />
             <span>{formatTimer(timerSeconds)}</span>
@@ -869,7 +924,9 @@ export const LiveRoomPage: React.FC = () => {
 
           <div className="flex items-center gap-1.5 text-xs font-mono text-emerald-400">
             <Wifi className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">24ms Live</span>
+            <span className="hidden sm:inline">
+              {context.lastLatencyMs ? `${context.lastLatencyMs}ms` : 'Ready'}
+            </span>
           </div>
 
           {import.meta.env.VITE_SHOW_DEV === 'true' && (
@@ -1038,17 +1095,18 @@ export const LiveRoomPage: React.FC = () => {
                 className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${sideView === 'code' ? 'bg-primary/20 text-txt' : 'text-txt-muted hover:text-txt'
                   }`}
               >
-                Code & Design
+                {tabLabel}
               </button>
             </div>
             <div className="flex items-center gap-2">
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={handleNextQuestion}
+                onClick={handleNextTopic}
                 className="text-[11px] py-1 px-2.5"
+                title="Transition to next conversational topic"
               >
-                Next Problem →
+                Next Topic →
               </Button>
             </div>
           </div>
@@ -1177,14 +1235,14 @@ export const LiveRoomPage: React.FC = () => {
           <Volume2 className="w-5 h-5" />
         </button>
 
-        {/* Advance Question */}
+        {/* Advance Topic */}
         <button
           type="button"
-          onClick={handleNextQuestion}
+          onClick={handleNextTopic}
           className="px-4 py-3 rounded-2xl bg-primary hover:bg-primary-hover text-white text-xs font-bold transition-colors"
-          title="Advance to next question"
+          title="Advance to next conversational topic"
         >
-          Next Question
+          Next Topic
         </button>
       </div>
 
@@ -1258,11 +1316,17 @@ export const LiveRoomPage: React.FC = () => {
         onClose={() => setIsDebugOpen(false)}
         turns={debugTurns}
         activePhase="core"
-        currentSeedId={questionSeeds[context.currentQuestionIndex]?.id}
-        detectedRoleFamily={activeQuestions[context.currentQuestionIndex]?.topic || 'AI / Machine Learning'}
-        questionSourceTag={questionSeeds[context.currentQuestionIndex]?.id ? `seed:${questionSeeds[context.currentQuestionIndex]?.id}` : 'role_pack:ai_ml'}
-        planHash={`plan-${sessionId.slice(-6)}`}
-        groundingEvidenceSnippet={questionSeeds[context.currentQuestionIndex]?.intent}
+        currentSeedId={coverage.activeThreadId}
+        detectedRoleFamily={brief.roleFamily}
+        questionSourceTag={currentTopic.sourceLabel}
+        planHash={brief.planHash}
+        groundingEvidenceSnippet={brief.threads.find((t) => t.id === coverage.activeThreadId)?.resumeEvidenceSnippet}
+        buildId="fad8e1b"
+        functionVersions="stt-token:v2, parse-resume:v2"
+        projectsLoadedCount={candidateProfile?.projects.length || 0}
+        skillsLoadedCount={candidateProfile?.skills.length || 0}
+        currentThreadTitle={currentTopic.topicTitle}
+        promptHash="p-6e-conv-first"
       />
     </div>
   );

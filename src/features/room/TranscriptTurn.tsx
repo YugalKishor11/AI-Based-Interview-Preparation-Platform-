@@ -13,6 +13,7 @@ export interface TurnData {
   isNonAnswer?: boolean;
   isSkipped?: boolean;
   intent?: string;
+  sourceTag?: string;
 }
 
 interface TranscriptTurnProps {
@@ -40,6 +41,11 @@ export const TranscriptTurn: React.FC<TranscriptTurnProps> = ({ turn, interviewe
               <span className="font-bold uppercase text-primary">
                 {interviewerName} (Virtual AI)
               </span>
+              {turn.sourceTag && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono">
+                  {turn.sourceTag}
+                </span>
+              )}
             </>
           ) : (
             <>

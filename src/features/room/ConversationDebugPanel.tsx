@@ -23,7 +23,7 @@ export interface TurnDebugData {
   isGuarded?: boolean;
 }
 
-interface ConversationDebugPanelProps {
+export interface ConversationDebugPanelProps {
   isOpen: boolean;
   onClose: () => void;
   turns: TurnDebugData[];
@@ -34,6 +34,12 @@ interface ConversationDebugPanelProps {
   questionSourceTag?: string;
   planHash?: string;
   groundingEvidenceSnippet?: string;
+  buildId?: string;
+  functionVersions?: string;
+  projectsLoadedCount?: number;
+  skillsLoadedCount?: number;
+  currentThreadTitle?: string;
+  promptHash?: string;
 }
 
 export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
@@ -47,6 +53,12 @@ export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
   questionSourceTag = 'resume_project:rag-engine',
   planHash = 'hash-7f8a9b',
   groundingEvidenceSnippet,
+  buildId = 'fad8e1b',
+  functionVersions = 'stt-token:v2, parse-resume:v2',
+  projectsLoadedCount = 0,
+  skillsLoadedCount = 0,
+  currentThreadTitle,
+  promptHash = 'p-6e-conv-first',
 }) => {
   // Only render if dev mode is enabled
   if (import.meta.env.VITE_SHOW_DEV !== 'true') {
@@ -72,6 +84,20 @@ export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
             Real-time telemetry per candidate turn: intent, anchors, decision policy, grounding & latency.
           </SheetDescription>
         </SheetHeader>
+
+        {/* Build & Runtime Truth Panel (Prompt 6E: E0) */}
+        <div className="p-3 mb-3 rounded-xl bg-surface/90 border border-border/25 text-xs space-y-1 font-mono">
+          <div className="flex items-center justify-between text-[11px] text-txt">
+            <span>Build ID: <strong className="text-primary">{buildId}</strong></span>
+            <span className="text-txt-muted">Edge: {functionVersions}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px] text-txt-muted border-t border-border/15">
+            <div>Profile: <span className="text-txt font-semibold">{resumeProfileId}</span></div>
+            <div>Loaded: <span className="text-emerald-400 font-semibold">{projectsLoadedCount} Projects, {skillsLoadedCount} Skills</span></div>
+            <div>Thread: <span className="text-primary font-semibold truncate block">{currentThreadTitle || 'Active'}</span></div>
+            <div>Prompt Hash: <span className="text-txt font-semibold">{promptHash}</span></div>
+          </div>
+        </div>
 
         {/* Global State Summary */}
         <div className="grid grid-cols-3 gap-2 my-4 text-xs">

@@ -20,7 +20,7 @@
 
 ### Turn 2 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "You mentioned "Redis". How did you measure latency impact and handle failure modes for that component?"
+> "You mentioned humne. In Problem Formulation & Metric Alignment, what was the hardest constraint you had to engineer around?"
 
 ### Turn 2 (Candidate)
 **Candidate**:
@@ -28,7 +28,7 @@
 
 ### Turn 3 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Let's look at another aspect: When designing a caching layer for high-throughput reads, how do you handle cache invalidation, thundering herds, and cache penetration for missing keys?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 3 (Candidate)
 **Candidate**:
@@ -36,7 +36,7 @@
 
 ### Turn 4 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Let's look at another aspect: When designing a caching layer for high-throughput reads, how do you handle cache invalidation, thundering herds, and cache penetration for missing keys?"
+> "Fair enough! Lets talk about Data Curation & Leakage Prevention. Can you walk me through the architecture and how you validated it?"
 
 ### Turn 4 (Candidate)
 **Candidate**:
@@ -44,7 +44,7 @@
 
 ### Turn 5 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Looking closer at "Replication lag ke", what alternative approaches did you consider?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 5 (Candidate)
 **Candidate**:
@@ -52,7 +52,7 @@
 
 ### Turn 6 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Let's look at another aspect: When scaling a relational database past a single primary write node, how do you approach sharding keys, rebalancing, and read-your-own-writes consistency across replicas?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 6 (Candidate)
 **Candidate**:
@@ -60,7 +60,7 @@
 
 ### Turn 7 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Let's look at another aspect: When scaling a relational database past a single primary write node, how do you approach sharding keys, rebalancing, and read-your-own-writes consistency across replicas?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 
 ---

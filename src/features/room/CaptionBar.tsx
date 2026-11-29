@@ -38,7 +38,7 @@ export const CaptionBar: React.FC<CaptionBarProps> = ({
             : 'Closed Captions'}
         </span>
         <span className="text-[10px] font-mono text-txt-muted">
-          {sttAdapterName}
+          {state === 'interviewer_speaking' ? 'Browser Voice' : sttAdapterName}
         </span>
       </div>
 

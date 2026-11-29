@@ -70,6 +70,9 @@ export const SetupWizardPage: React.FC = () => {
   const [directTextInput, setDirectTextInput] = useState('');
   const [isParsingDirectText, setIsParsingDirectText] = useState(false);
   const [newSkillInput, setNewSkillInput] = useState('');
+  const [personaTone, setPersonaTone] = useState<'friendly' | 'neutral' | 'challenging'>('friendly');
+  const [emphasizedProjects, setEmphasizedProjects] = useState<string[]>([]);
+  const [excludedProjects, setExcludedProjects] = useState<string[]>([]);
   const [candidateProfile, setCandidateProfile] = useState<CandidateProfile | null>(() => {
     try {
       const stored = localStorage.getItem('prepsphere_candidate_profile');
@@ -259,11 +262,20 @@ export const SetupWizardPage: React.FC = () => {
       resumeFileName: resumeFileName || undefined,
       estimatedCredits,
       isDemo: false,
+      candidateProfile: candidateProfile || undefined,
+      personaTone,
+      emphasizedProjects,
+      excludedProjects,
     };
     try {
       localStorage.setItem('prepsphere_current_plan', JSON.stringify(plan));
       localStorage.setItem('prepsphere_selected_role', role);
       localStorage.setItem('prepsphere_selected_type', type);
+      localStorage.setItem('prepsphere_persona_tone', personaTone);
+      if (candidateProfile) {
+        localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(candidateProfile));
+        localStorage.setItem('prepsphere_resume_role_family', candidateProfile.roleFamily);
+      }
       if (parsedResume?.skills) {
         localStorage.setItem('prepsphere_resume_tech', JSON.stringify(parsedResume.skills));
       }
@@ -813,31 +825,131 @@ export const SetupWizardPage: React.FC = () => {
               </div>
             )}
 
-            {/* Step 5: Review & Consent */}
+            {/* Step 5: Interview Focus & Consent Calibration (Prompt 6E: E9) */}
             {step === 5 && (
               <div className="space-y-6">
-                <h3 className="font-head text-lg font-bold text-txt">5. Review Configuration & Consent</h3>
+                <div>
+                  <h3 className="font-head text-lg font-bold text-txt">5. Interview Focus & Calibration</h3>
+                  <p className="text-xs text-txt-muted mt-0.5">
+                    Fine-tune how your AI interviewer probes your resume projects, persona tone, and focus areas.
+                  </p>
+                </div>
 
-                <div className="p-4 rounded-xl bg-surface/80 border border-border/20 space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-border/10">
-                    <span className="text-txt-muted">Interview Discipline:</span>
-                    <span className="font-bold text-txt">{type.toUpperCase()}</span>
+                {/* Interview Focus Controls (Prompt 6E: E9) */}
+                <div className="p-4 rounded-xl bg-surface/90 border border-border/25 space-y-4 text-xs">
+                  {/* Detected Domain Family */}
+                  <div className="flex items-center justify-between pb-3 border-b border-border/15">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-txt-muted block">Detected Role Track</span>
+                      <span className="font-bold text-sm text-primary">
+                        {candidateProfile?.roleFamily === 'ai_ml'
+                          ? 'AI & Machine Learning Track'
+                          : candidateProfile?.roleFamily === 'software_backend'
+                          ? 'Backend Distributed Systems Track'
+                          : candidateProfile?.roleFamily === 'software_frontend'
+                          ? 'Frontend Web Architecture Track'
+                          : `${role} Track`}
+                      </span>
+                    </div>
+                    <Badge variant="ai">Role Pack Grounded</Badge>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-border/10">
-                    <span className="text-txt-muted">Calibrated Role:</span>
-                    <span className="font-bold text-txt">{role} ({level})</span>
+
+                  {/* Projects Focus & Avoidance Chips */}
+                  {candidateProfile?.projects && candidateProfile.projects.length > 0 && (
+                    <div className="space-y-2">
+                      <span className="text-[11px] font-semibold text-txt block">
+                        Resume Projects (click to emphasize or deprioritize):
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {candidateProfile.projects.map((proj) => {
+                          const isEmphasized = emphasizedProjects.includes(proj.title);
+                          const isExcluded = excludedProjects.includes(proj.title);
+
+                          return (
+                            <button
+                              key={proj.id}
+                              type="button"
+                              onClick={() => {
+                                if (!isEmphasized && !isExcluded) {
+                                  setEmphasizedProjects([...emphasizedProjects, proj.title]);
+                                } else if (isEmphasized) {
+                                  setEmphasizedProjects(emphasizedProjects.filter((t) => t !== proj.title));
+                                  setExcludedProjects([...excludedProjects, proj.title]);
+                                } else {
+                                  setExcludedProjects(excludedProjects.filter((t) => t !== proj.title));
+                                }
+                              }}
+                              className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all flex items-center gap-1.5 ${
+                                isEmphasized
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                                  : isExcluded
+                                  ? 'bg-danger/20 border-danger text-danger line-through opacity-70'
+                                  : 'bg-elevated border-border/30 text-txt hover:border-primary/50'
+                              }`}
+                              title={
+                                isEmphasized
+                                  ? 'Emphasized: Primary interview focus'
+                                  : isExcluded
+                                  ? 'Avoided: Off-limits for this session'
+                                  : 'Click to prioritize or deprioritize'
+                              }
+                            >
+                              <span>{proj.title}</span>
+                              <span className="text-[10px] text-txt-muted">
+                                {isEmphasized ? '★ Focus' : isExcluded ? '✕ Skip' : '• Normal'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Persona Tone Selector */}
+                  <div className="space-y-1.5 pt-2 border-t border-border/15">
+                    <span className="text-[11px] font-semibold text-txt block">Interviewer Persona Tone:</span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'friendly', label: 'Friendly', desc: 'Warm, collaborative & supportive' },
+                        { id: 'neutral', label: 'Neutral', desc: 'Objective, calm & direct' },
+                        { id: 'challenging', label: 'Challenging', desc: 'Rigorous edge-case probing (respectful)' },
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setPersonaTone(t.id as any)}
+                          className={`p-2 rounded-lg border text-left transition-all ${
+                            personaTone === t.id
+                              ? 'bg-primary/20 border-primary text-txt ring-1 ring-primary/40'
+                              : 'bg-elevated/50 border-border/20 text-txt-muted hover:text-txt'
+                          }`}
+                        >
+                          <span className="font-bold text-xs block text-txt">{t.label}</span>
+                          <span className="text-[10px] text-txt-muted">{t.desc}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-border/10">
-                    <span className="text-txt-muted">Format:</span>
-                    <span className="font-bold text-txt">{duration} mins · {questionCount} questions</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/10">
-                    <span className="text-txt-muted">Probing Rigor:</span>
-                    <span className="font-bold text-secondary">{difficulty}</span>
-                  </div>
-                  <div className="flex justify-between py-1">
-                    <span className="text-txt-muted">Speech Protocol:</span>
-                    <span className="font-bold text-txt">{language}</span>
+
+                  {/* Duration Selector */}
+                  <div className="flex items-center justify-between pt-2 border-t border-border/15">
+                    <span className="font-semibold text-txt">Session Duration:</span>
+                    <div className="flex gap-1.5">
+                      {[15, 30, 45].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => setDuration(mins)}
+                          className={`px-2.5 py-1 text-xs rounded-md border font-mono font-bold transition-all ${
+                            duration === mins
+                              ? 'bg-primary text-white border-primary'
+                              : 'bg-surface border-border/20 text-txt-muted hover:text-txt'
+                          }`}
+                        >
+                          {mins}m
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 

@@ -1,0 +1,41 @@
+{
+  "sessionId": "s-aiml-staff-conv-01",
+  "candidate": "Dr. Elena Rostova",
+  "role": "Staff AI / Machine Learning Researcher",
+  "persona": "Aanya (Friendly)",
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hi Elena, I'm Aanya, your virtual AI interviewer. Hope your day is going smoothly! I read through your resume and noticed your work on UltraLLM 70B Distributed Pre-training. To get us started, could you walk me through what you built and your part in it?",
+      "sourceTag": "From your resume: UltraLLM 70B Distributed Pre-training",
+      "format": "story_prompt"
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "I was the foundational model architecture lead. We scaled pre-training across 2,048 H100 GPUs using Megatron-LM 3D parallelism with FP8 mixed precision.",
+      "adapter": "Browser Recognition"
+    },
+    {
+      "turnSeq": 2,
+      "role": "interviewer",
+      "spokenText": "Running 3D parallelism across 2,048 H100s is an enormous distributed effort. How did you balance pipeline parallelism stages to avoid excessive bubble latency?",
+      "sourceTag": "From your resume: UltraLLM 70B Distributed Pre-training",
+      "format": "trade_off_choice"
+    },
+    {
+      "turnSeq": 3,
+      "role": "candidate",
+      "spokenText": "We used 1F1B schedule with interleaved virtual stages to keep pipeline bubble under 8 percent.",
+      "adapter": "Browser Recognition"
+    },
+    {
+      "turnSeq": 4,
+      "role": "interviewer",
+      "spokenText": "Interleaved 1F1B is a solid approach to compress that schedule. When you hit memory fragmentation during peak activations, what was your mitigation?",
+      "sourceTag": "From your resume: UltraLLM 70B Distributed Pre-training",
+      "format": "what_was_hard"
+    }
+  ]
+}

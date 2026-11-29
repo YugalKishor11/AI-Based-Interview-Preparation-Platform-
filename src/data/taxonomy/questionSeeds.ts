@@ -262,6 +262,7 @@ export const QUESTION_SEEDS: QuestionSeed[] = [
 
 /**
  * Dynamically selects and tailors question seeds based on candidate resume skills, role, and level.
+ * @deprecated Legacy question bank path. Replaced by Conversation-First InterviewBrief (Prompt 6E).
  */
 export function selectQuestionSeeds(params: {
   roleFamily?: string;
@@ -269,6 +270,16 @@ export function selectQuestionSeeds(params: {
   candidateSkills?: string[];
   count?: number;
 }): QuestionSeed[] {
+  const allowLegacy = 
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ALLOW_LEGACY_BANK === 'true') ||
+    (typeof process !== 'undefined' && process.env?.ALLOW_LEGACY_BANK === 'true');
+
+  if (!allowLegacy) {
+    throw new Error(
+      '[KILL_SWITCH_ACTIVE] Runtime read access to legacy question bank / seeds is permanently revoked (ALLOW_LEGACY_BANK=false). Use Conversation-First Interview Brief.'
+    );
+  }
+
   const count = params.count || 4;
   const targetFamily = (params.roleFamily || 'software').toLowerCase();
   const candidateSkills = (params.candidateSkills || []).map((s) => s.toLowerCase());

@@ -193,6 +193,9 @@ export const DeviceCheckPage: React.FC = () => {
       const session = await sessionsRepo.create(plan, personaId);
       localStorage.setItem('prepsphere_active_session_id', session.id);
       localStorage.setItem(`prepsphere_plan_${session.id}`, JSON.stringify(plan));
+      if (plan.candidateProfile) {
+        localStorage.setItem(`prepsphere_profile_${session.id}`, JSON.stringify(plan.candidateProfile));
+      }
       navigate(`/app/interview/${session.id}/live?personaId=${personaId}`);
     } catch (err) {
       console.error('Failed to create session, navigating to new session room:', err);

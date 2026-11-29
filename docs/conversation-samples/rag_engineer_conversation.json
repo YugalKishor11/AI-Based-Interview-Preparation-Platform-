@@ -1,0 +1,28 @@
+{
+  "sessionId": "s-rag-eng-03",
+  "candidate": "Priya Sharma",
+  "role": "Senior RAG & LLM Specialist",
+  "persona": "Aanya (Friendly)",
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hi Priya, I'm Aanya, your virtual AI interviewer. Hope your day is going well! I read through your resume and saw your Enterprise RAG Platform with Weaviate. Could you tell me about the architecture and what you built?",
+      "sourceTag": "From your resume: Enterprise RAG Platform with Weaviate",
+      "format": "story_prompt"
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "it is done by testing",
+      "adapter": "Browser Recognition"
+    },
+    {
+      "turnSeq": 2,
+      "role": "interviewer",
+      "spokenText": "Testing is definitely crucial for search relevance. In your Weaviate RAG platform, what evaluation framework or retrieval metrics did you use to measure hallucination rates?",
+      "sourceTag": "From your resume: Enterprise RAG Platform with Weaviate",
+      "format": "metrics_probe"
+    }
+  ]
+}

@@ -444,6 +444,13 @@ export const ROLE_PACKS: Record<RoleFamily, RolePack> = {
 };
 
 /**
+ * Retrieves the RolePack for a specific role family.
+ */
+export function getRolePack(roleFamily: RoleFamily): RolePack {
+  return ROLE_PACKS[roleFamily] || ROLE_PACKS.general;
+}
+
+/**
  * Checks if a question topic is deterministically banned for the specified role family.
  * If the candidate has explicitly mentioned the topic in their resume projects, it is permitted.
  */

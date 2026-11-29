@@ -32,6 +32,44 @@ interface AudioCacheEntry {
   timestamp: number;
 }
 
+export const PRONUNCIATION_MAP: Record<string, string> = {
+  LLM: 'L-L-M',
+  LLMs: 'L-L-Ms',
+  RAG: 'Rag',
+  NLP: 'N-L-P',
+  GPU: 'G-P-U',
+  GPUs: 'G-P-Us',
+  F1: 'F-one',
+  LoRA: 'Low-rah',
+  BERT: 'Bert',
+  PyTorch: 'Pie-torch',
+  'scikit-learn': 'Psy-kit learn',
+  XGBoost: 'X-G-Boost',
+  k8s: 'Koo-ber-net-ees',
+  Kubernetes: 'Koo-ber-net-ees',
+  AUC: 'A-U-C',
+  ROC: 'R-O-C',
+  API: 'A-P-I',
+  APIs: 'A-P-Is',
+  'CI/CD': 'C-I C-D',
+};
+
+export function normalizeTextForSpeech(rawText: string): string {
+  let cleaned = rawText
+    .replace(/[*_#`~]/g, '')
+    .replace(/["“”]/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[/\\]/g, ' ')
+    .trim();
+
+  for (const [term, spoken] of Object.entries(PRONUNCIATION_MAP)) {
+    const regex = new RegExp(`\\b${term}\\b`, 'g');
+    cleaned = cleaned.replace(regex, spoken);
+  }
+
+  return cleaned;
+}
+
 class TTSService {
   private currentRequestId = 0;
   private cachedEntries = new Map<string, AudioCacheEntry>();
@@ -227,14 +265,15 @@ class TTSService {
     for (let i = 0; i < sentences.length; i++) {
       if (this.currentRequestId !== requestId) return;
 
-      const sentenceText = sentences[i];
+      const rawSentence = sentences[i];
+      const sentenceText = normalizeTextForSpeech(rawSentence);
       this.setState({
         currentSentenceIndex: i,
-        currentSentence: sentenceText,
+        currentSentence: rawSentence,
         isSpeaking: true,
         isLoading: false,
       });
-      options?.onSentenceStart?.(i, sentenceText);
+      options?.onSentenceStart?.(i, rawSentence);
 
       await new Promise<void>((resolve) => {
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -339,7 +378,8 @@ class TTSService {
 
     return new Promise<void>((resolve) => {
       try {
-        const utterance = new SpeechSynthesisUtterance(text);
+        const spokenContent = normalizeTextForSpeech(text);
+        const utterance = new SpeechSynthesisUtterance(spokenContent);
         utterance.pitch = config.pitch;
         utterance.rate = config.rate;
         utterance.lang = config.lang;

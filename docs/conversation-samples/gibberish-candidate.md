@@ -20,7 +20,7 @@
 
 ### Turn 2 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?"
+> "Got it. Stepping back into Problem Formulation & Metric Alignment, what was your specific role and how did you measure success?"
 
 ### Turn 2 (Candidate)
 **Candidate** *(Non-Answer Flagged)*:
@@ -28,7 +28,7 @@
 
 ### Turn 3 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "We can start at a high level. What is the very first component you would set up, or would you prefer to move to the next question?"
+> "No worries. At a high level, what was the core problem you were tackling in Problem Formulation & Metric Alignment?"
 
 ### Turn 3 (Candidate)
 **Candidate** *(Non-Answer Flagged)*:
@@ -36,7 +36,7 @@
 
 ### Turn 4 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Understood. Let's move on to our next area: When designing a caching layer for high-throughput reads, how do you handle cache invalidation, thundering herds, and cache penetration for missing keys?"
+> "Fair enough! Lets talk about Data Curation & Leakage Prevention. Can you walk me through the architecture and how you validated it?"
 
 ### Turn 4 (Candidate)
 **Candidate** *(Non-Answer Flagged)*:
@@ -44,7 +44,7 @@
 
 ### Turn 5 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Understood. Let's move on to our next area: When scaling a relational database past a single primary write node, how do you approach sharding keys, rebalancing, and read-your-own-writes consistency across replicas?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 5 (Candidate)
 **Candidate** *(Non-Answer Flagged)*:
@@ -52,7 +52,7 @@
 
 ### Turn 6 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Understood. Let's move on to our next area: How do you design an API contract that supports multiple client versions simultaneously while preventing breaking schema changes and securing downstream microservices?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 6 (Candidate)
 **Candidate**:
@@ -60,7 +60,7 @@
 
 ### Turn 7 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Looking closer at "zzz xxx ccc", what alternative approaches did you consider?"
+> "You mentioned zzz xxx ccc. In Problem Formulation & Metric Alignment, what was the hardest constraint you had to engineer around?"
 
 
 ---

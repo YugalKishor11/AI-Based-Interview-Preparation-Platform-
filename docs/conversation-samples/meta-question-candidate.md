@@ -20,7 +20,7 @@
 
 ### Turn 2 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Looking closer at "Are you an", what alternative approaches did you consider?"
+> "Fair enough! Lets talk about Data Curation & Leakage Prevention. Can you walk me through the architecture and how you validated it?"
 
 ### Turn 2 (Candidate)
 **Candidate**:
@@ -28,7 +28,7 @@
 
 ### Turn 3 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Understood. Let's move on to our next area: When designing a caching layer for high-throughput reads, how do you handle cache invalidation, thundering herds, and cache penetration for missing keys?"
+> "You mentioned which. In Problem Formulation & Metric Alignment, what was the hardest constraint you had to engineer around?"
 
 ### Turn 3 (Candidate)
 **Candidate**:
@@ -36,7 +36,7 @@
 
 ### Turn 4 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Looking closer at "How many total", what alternative approaches did you consider?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 4 (Candidate)
 **Candidate**:
@@ -44,15 +44,15 @@
 
 ### Turn 5 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Understood. Let's move on to our next area: When scaling a relational database past a single primary write node, how do you approach sharding keys, rebalancing, and read-your-own-writes consistency across replicas?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 5 (Candidate)
-**Candidate** *(Non-Answer Flagged)*:
+**Candidate**:
 > "Who built PrepSphere?"
 
 ### Turn 6 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 ### Turn 6 (Candidate)
 **Candidate**:
@@ -60,7 +60,7 @@
 
 ### Turn 7 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "Let's look at another aspect: How do you design an API contract that supports multiple client versions simultaneously while preventing breaking schema changes and securing downstream microservices?"
+> "Let's approach this differently: Can you elaborate on the architecture decisions you made?"
 
 
 ---
@@ -78,7 +78,7 @@ Solid performance across Software Engineering competencies for Software Engineer
 | Domain & Modern Tooling Mastery | 1.2/5 | Low | "How is my performance being scored behind the scenes?" |
 
 ### Engagement Metrics
-- **Questions Answered:** 5
+- **Questions Answered:** 6
 - **Questions Partially Answered:** 0
 - **Questions Skipped:** 0
-- **Total Non-Answers:** 1
+- **Total Non-Answers:** 0

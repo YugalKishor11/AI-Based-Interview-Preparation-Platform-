@@ -19,6 +19,7 @@ export class BrowserSpeechAdapter implements SttAdapter {
   private startTime = 0;
   private shouldRestart = false;
   private activeLanguage = 'en-US';
+  private instanceId = Math.random().toString(36).substring(2, 7);
 
   getName(): string {
     return 'Browser Recognition';
@@ -90,6 +91,9 @@ export class BrowserSpeechAdapter implements SttAdapter {
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           const item = event.results[i];
           const text = item[0]?.transcript || '';
+          if (import.meta.env?.VITE_SHOW_DEV === 'true') {
+            console.debug(`[STT Event] instance=${this.instanceId} idx=${i} resultIndex=${event.resultIndex} isFinal=${item.isFinal} text="${text}"`);
+          }
           if (item.isFinal) {
             finalTranscript += text;
           } else {

@@ -96,3 +96,40 @@
    - Added Engagement metrics (answered, partially answered, skipped, total non-answers) to reports.
 6. **15-Persona Simulation Test Suite**:
    - Built `tests/conversation-simulation.test.ts` verifying 15 archetypes and generating 15 sample transcripts in `/docs/conversation-samples/*.md`.
+
+
+---
+
+## Incident 6E: Friendly Conversation-First AI Interviewer (Prompt 6E)
+
+**Date**: 29 Nov 2026  
+**Engineer**: Principal Conversational-AI Engineer  
+**Result**: 100% Resolved · 23 Test Suites Passed (292 Tests) · Production Build Passed  
+
+### Summary of Root Causes Repaired
+1. **Legacy Question Bank Eradication**:
+   - Revoked runtime access to `QUESTION_SEEDS` (`ALLOW_LEGACY_BANK=false` kill switch).
+   - Replaced the question queue in `LiveRoomPage.tsx` with the **Interview Brief** and **Coverage Tracker** (Threads architecture).
+   - Turn 0 opening dynamically references candidate's actual resume project (`generateWarmOpening`). Zero system-design rate limiting puzzles.
+2. **Relevance Feedback Loop & Consistency Guard**:
+   - Off-domain pushback ("this is not related to my domain") triggers brief natural apology, zero defense, and immediate pivot to candidate's own work.
+   - Candidate project request ("can you ask me about my project") names and probes an actual candidate project from the profile.
+   - Consistency Guard blocks and regenerates any reply that promises a pivot while still asking about the complained or banned topic.
+3. **STT Duplication & Echo Elimination**:
+   - Partial text strictly isolated to live captions; never concatenated to accumulated speech buffer.
+   - Final chunks combined using `mergeSpeechTurn`.
+   - `deduplicateSpeech` runs prior to submission, collapsing boundary echo loops and duplicate phrases.
+   - Added 2-second duplicate answer submission guard.
+4. **Style Guard & Format Variety Linter**:
+   - Max 3 sentences, ~50 words.
+   - Exactly 1 question mark; question sentence <25 words; no 3+ item enumeration.
+   - Zero banned praise (`excellent`, `perfect`, `congratulations`) and zero defensive phrases (`off-track`, `core fundamentals we need to evaluate`).
+   - 12 distinct question formats tagged; no consecutive duplicate formats.
+5. **Honest UI & Interview Focus Calibration**:
+   - Live active model badge read from env (`getGeminiModel().toUpperCase()`).
+   - Measured end-of-speech to audio roundtrip latency badge (removed hardcoded `24ms Live`).
+   - Topic Tracker badge: `Topic X of Y · <Topic Name>` (removed `Question X of Y`).
+   - Dynamic side tab: `Notes & Equations` for AI/ML and Data roles; `Code & Design` for Software roles.
+   - Advance button updated to `Next Topic →`.
+   - Caption box displays `Browser Voice` for interviewer speech, and `Browser Recognition` for candidate speech.
+   - Added Step 5 "Interview Focus & Calibration" in Setup Wizard with interactive project emphasis/exclusion chips, persona tone selector, and duration selector.

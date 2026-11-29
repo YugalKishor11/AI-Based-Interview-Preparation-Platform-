@@ -1,5 +1,6 @@
 // tests/conversation-engine.test.ts
 // Unit tests for Pre-Checks, Decision Policy, Reply Guard, and Question Seeds
+process.env.ALLOW_LEGACY_BANK = 'true';
 
 import { describe, it, expect } from 'vitest';
 import { runTurnPreChecks } from '../src/shared/ai/preChecks';

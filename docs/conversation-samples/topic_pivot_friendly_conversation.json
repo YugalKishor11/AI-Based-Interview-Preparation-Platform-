@@ -1,0 +1,41 @@
+{
+  "sessionId": "s-pivot-friendly-02",
+  "candidate": "Alex Rivera",
+  "role": "Computer Vision Engineer",
+  "persona": "Daniel (Challenging)",
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hi Alex, I'm Daniel, your virtual AI interviewer. Hope you're having a productive day. I noticed your work on Autonomous Vehicle 3D Perception. To begin, could you walk me through your model architecture?",
+      "sourceTag": "From your resume: Autonomous Vehicle 3D Perception",
+      "format": "walk_through"
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "this is not related to my domain",
+      "adapter": "Browser Recognition"
+    },
+    {
+      "turnSeq": 2,
+      "role": "interviewer",
+      "spokenText": "Fair enough, that one wasn't a good fit for your background, sorry about that. Let's talk about your actual work. In NeRF Real-time Scene Reconstruction, what was the core technical problem you were solving?",
+      "sourceTag": "From your resume: NeRF Real-time Scene Reconstruction",
+      "format": "story_prompt"
+    },
+    {
+      "turnSeq": 3,
+      "role": "candidate",
+      "spokenText": "can you ask me about my project",
+      "adapter": "Browser Recognition"
+    },
+    {
+      "turnSeq": 4,
+      "role": "interviewer",
+      "spokenText": "Sure thing! Your work on Edge TPU Model Quantization caught my eye. Could you walk me through how you quantized the weights without losing detection accuracy?",
+      "sourceTag": "From your resume: Edge TPU Model Quantization",
+      "format": "walk_through"
+    }
+  ]
+}

@@ -1,7 +1,6 @@
 // tests/conversation-simulation.test.ts
 // 15-Persona Simulation Suite (Prompt 6C: C9)
-// Simulates 6-turn interviews for 15 distinct candidate personas, verifies G0 non-negotiables,
-// and saves verified transcripts to /docs/conversation-samples/{persona-name}.md
+process.env.ALLOW_LEGACY_BANK = 'true';
 
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';

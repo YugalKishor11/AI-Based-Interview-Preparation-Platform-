@@ -49,6 +49,7 @@ export const InterviewPlanSchema = z.object({
   resumeFileName: z.string().optional(),
   estimatedCredits: z.number().default(15),
   isDemo: z.boolean().default(true),
+  candidateProfile: z.any().optional(),
 });
 export type InterviewPlan = z.infer<typeof InterviewPlanSchema>;
 
