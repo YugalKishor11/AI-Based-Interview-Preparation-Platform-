@@ -20,7 +20,7 @@
 
 ### Turn 2 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "I did not catch the technical details on that. Could you walk me through your approach to How would you architect a distributed rate limiter that enforces 100,000 requests per minute per tenant across multiple regions without creating a single point of failure.?"
+> "Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?"
 
 ### Turn 2 (Candidate)
 **Candidate**:

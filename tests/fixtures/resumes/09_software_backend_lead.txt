@@ -1,0 +1,18 @@
+Jordan Miller
+Principal Backend Systems Engineer | jordan.miller@systems-arch.io
+
+SUMMARY
+Staff backend systems engineer with 10+ years architecting high-throughput distributed architectures, transaction pipelines, and caching layers.
+
+TECHNICAL SKILLS
+Languages: Go, Java, Python, SQL
+Storage & Caching: PostgreSQL, Redis, Apache Kafka, Cassandra, DynamoDB
+Distributed Architecture: Multi-region rate limiting, sharding, consensus (Raft), microservices
+
+KEY PROJECTS
+Global Multi-Tenant Rate Limiting Infrastructure
+- Engineered distributed sliding-window rate limiter processing 500,000 RPS across 4 AWS regions using Redis cluster and Go.
+- Enforced tenant fairness and mitigated clock skew through localized token proxies with 100ms background reconciliation.
+
+High-Throughput Event Ingestion Tier
+- Built Kafka distributed streaming platform processing 25,000 events/sec with PostgreSQL read replicas.

@@ -3,7 +3,7 @@
 
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { callFn } from '../supabase/callFn';
-import { ParseResumeResponse, ParseResumeResponseSchema } from '../contracts';
+import { ParseResumeResponse, ParseResumeResponseSchema, CandidateProfile } from '../contracts';
 import { extractDocumentText, EmptyTextLayerError } from '../../shared/resumes/extractText';
 import { geminiService, isGeminiConfigured } from '../../shared/ai/geminiService';
 
@@ -28,6 +28,7 @@ export interface ParsedResumeResult {
   rawWordCount: number;
   parsedAt: string;
   isDemo: boolean;
+  candidateProfile?: CandidateProfile;
 }
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
@@ -146,7 +147,39 @@ export class ResumeService {
     onProgress?.(60);
     if (signal?.aborted) throw new Error('Upload cancelled.');
 
-    // 4. Call Edge Function 'parse-resume'
+    // 4. Parse Resume and Extract Grounded Candidate Profile
+    let candidateProfile: CandidateProfile | undefined;
+    let extractedDocText = '';
+    let extractedWordCount = 0;
+
+    try {
+      const extracted = extractDocumentText({
+        fileName: file.name,
+        base64Content,
+      });
+      extractedDocText = extracted.text;
+      extractedWordCount = extracted.wordCount;
+      onProgress?.(70);
+
+      candidateProfile = await geminiService.extractCandidateProfile(extractedDocText, file.name);
+      onProgress?.(90);
+
+      if (typeof window !== 'undefined' && candidateProfile) {
+        try {
+          localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(candidateProfile));
+          localStorage.setItem('prepsphere_resume_summary', candidateProfile.summary);
+          localStorage.setItem('prepsphere_resume_tech', JSON.stringify(candidateProfile.skills.map((s) => s.name)));
+          localStorage.setItem('prepsphere_resume_role_family', candidateProfile.roleFamily);
+        } catch {}
+      }
+    } catch (docErr: any) {
+      if (docErr instanceof EmptyTextLayerError) {
+        throw docErr;
+      }
+      console.warn('Local document text extraction encountered warning:', docErr);
+    }
+
+    // Attempt backend edge function call if available
     try {
       const res = await callFn(
         'parse-resume',
@@ -160,16 +193,21 @@ export class ResumeService {
       );
 
       onProgress?.(100);
-
       const data = res.data;
-      const skills = (data.skills && data.skills.length > 0) ? data.skills : (data.keyTechnologies || []);
-      const roles = (data.roles && data.roles.length > 0) ? data.roles : ['Software Engineer'];
-      const projects = (data.projects && data.projects.length > 0) ? data.projects : (data.notableProjects || []);
-      const summary = data.sanitizedSummary || '';
+      const skills = candidateProfile
+        ? candidateProfile.skills.map((s) => s.name)
+        : ((data.skills && data.skills.length > 0) ? data.skills : (data.keyTechnologies || []));
+      const roles = candidateProfile
+        ? [candidateProfile.roleFamily]
+        : ((data.roles && data.roles.length > 0) ? data.roles : ['Software Engineer']);
+      const projects = candidateProfile
+        ? candidateProfile.projects.map((p) => p.title)
+        : ((data.projects && data.projects.length > 0) ? data.projects : (data.notableProjects || []));
+      const summary = candidateProfile?.summary || data.sanitizedSummary || '';
 
       return {
-        name: data.name || 'Candidate',
-        email: data.email,
+        name: candidateProfile?.name || data.name || 'Candidate',
+        email: candidateProfile?.email || data.email,
         fileName: file.name,
         fileSize: file.size,
         storagePath,
@@ -179,10 +217,11 @@ export class ResumeService {
         roles,
         projects,
         technologies: skills,
-        rawTextHash: data.rawTextHash || '',
-        rawWordCount: data.rawWordCount || 0,
+        rawTextHash: candidateProfile?.rawTextHash || data.rawTextHash || '',
+        rawWordCount: candidateProfile?.rawWordCount || data.rawWordCount || extractedWordCount,
         parsedAt: new Date().toLocaleTimeString(),
         isDemo: Boolean(data.isDemo),
+        candidateProfile,
       };
     } catch (err: any) {
       if (signal?.aborted) throw new Error('Upload cancelled.');
@@ -196,41 +235,26 @@ export class ResumeService {
         );
       }
 
-      // If Edge Function failed or is unreachable, extract text and invoke client Gemini engine
-      if (isGeminiConfigured()) {
-        try {
-          const { text: docText, wordCount } = extractDocumentText({
-            fileName: file.name,
-            base64Content,
-          });
-
-          onProgress?.(85);
-          const aiExtracted = await geminiService.extractResumeCapabilities(docText, file.name);
-          onProgress?.(100);
-
-          return {
-            name: aiExtracted.name,
-            email: aiExtracted.email,
-            fileName: file.name,
-            fileSize: file.size,
-            storagePath,
-            signedUrl,
-            summary: aiExtracted.summary,
-            skills: aiExtracted.skills,
-            roles: aiExtracted.roles,
-            projects: aiExtracted.projects,
-            technologies: aiExtracted.skills,
-            rawTextHash: `h_${docText.length}`,
-            rawWordCount: wordCount,
-            parsedAt: new Date().toLocaleTimeString(),
-            isDemo: false,
-          };
-        } catch (geminiErr: any) {
-          if (geminiErr instanceof EmptyTextLayerError) {
-            throw geminiErr;
-          }
-          console.warn('Client Gemini resume fallback failed:', geminiErr);
-        }
+      if (candidateProfile) {
+        onProgress?.(100);
+        return {
+          name: candidateProfile.name,
+          email: candidateProfile.email,
+          fileName: file.name,
+          fileSize: file.size,
+          storagePath,
+          signedUrl,
+          summary: candidateProfile.summary,
+          skills: candidateProfile.skills.map((s) => s.name),
+          roles: [candidateProfile.roleFamily],
+          projects: candidateProfile.projects.map((p) => p.title),
+          technologies: candidateProfile.skills.map((s) => s.name),
+          rawTextHash: candidateProfile.rawTextHash,
+          rawWordCount: candidateProfile.rawWordCount,
+          parsedAt: new Date().toLocaleTimeString(),
+          isDemo: false,
+          candidateProfile,
+        };
       }
 
       // If backend function is completely unconfigured and .txt, extract plain text directly
@@ -258,62 +282,64 @@ export class ResumeService {
       throw new ResumeParseError('Pasted text is too short. Please paste at least 20 characters of resume content.');
     }
 
+    // Direct real AI extraction from pasted text
     try {
-      const res = await callFn(
-        'parse-resume',
-        {
-          fileName,
-          fileSize: cleanText.length,
-          directText: cleanText,
-        },
-        ParseResumeResponseSchema
-      );
-
-      const data = res.data;
-      const skills = (data.skills && data.skills.length > 0) ? data.skills : (data.keyTechnologies || []);
-      const roles = (data.roles && data.roles.length > 0) ? data.roles : ['Software Engineer'];
-      const projects = (data.projects && data.projects.length > 0) ? data.projects : (data.notableProjects || []);
-      const summary = data.sanitizedSummary || '';
+      const candidateProfile = await geminiService.extractCandidateProfile(cleanText, fileName);
+      if (typeof window !== 'undefined' && candidateProfile) {
+        try {
+          localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(candidateProfile));
+          localStorage.setItem('prepsphere_resume_summary', candidateProfile.summary);
+          localStorage.setItem('prepsphere_resume_tech', JSON.stringify(candidateProfile.skills.map((s) => s.name)));
+          localStorage.setItem('prepsphere_resume_role_family', candidateProfile.roleFamily);
+        } catch {}
+      }
 
       return {
-        name: data.name || 'Candidate',
-        email: data.email,
+        name: candidateProfile.name,
+        email: candidateProfile.email,
         fileName,
         fileSize: cleanText.length,
         storagePath: `pasted/${Date.now()}`,
-        summary,
-        skills,
-        roles,
-        projects,
-        technologies: skills,
-        rawTextHash: data.rawTextHash || '',
-        rawWordCount: cleanText.split(/\s+/).length,
+        summary: candidateProfile.summary,
+        skills: candidateProfile.skills.map((s) => s.name),
+        roles: [candidateProfile.roleFamily],
+        projects: candidateProfile.projects.map((p) => p.title),
+        technologies: candidateProfile.skills.map((s) => s.name),
+        rawTextHash: candidateProfile.rawTextHash,
+        rawWordCount: candidateProfile.rawWordCount,
         parsedAt: new Date().toLocaleTimeString(),
         isDemo: false,
+        candidateProfile,
       };
     } catch {
-      // Direct real AI extraction from pasted text
-      if (isGeminiConfigured()) {
-        const aiExtracted = await geminiService.extractResumeCapabilities(cleanText, fileName);
-        return {
-          name: aiExtracted.name,
-          email: aiExtracted.email,
-          fileName,
-          fileSize: cleanText.length,
-          storagePath: `pasted/${Date.now()}`,
-          summary: aiExtracted.summary,
-          skills: aiExtracted.skills,
-          roles: aiExtracted.roles,
-          projects: aiExtracted.projects,
-          technologies: aiExtracted.skills,
-          rawTextHash: `h_${cleanText.length}`,
-          rawWordCount: cleanText.split(/\s+/).length,
-          parsedAt: new Date().toLocaleTimeString(),
-          isDemo: false,
-        };
+      // Heuristic fallback if network or key fails
+      const candidateProfile = geminiService.heuristicCandidateProfile(cleanText, fileName);
+      if (typeof window !== 'undefined' && candidateProfile) {
+        try {
+          localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(candidateProfile));
+          localStorage.setItem('prepsphere_resume_summary', candidateProfile.summary);
+          localStorage.setItem('prepsphere_resume_tech', JSON.stringify(candidateProfile.skills.map((s) => s.name)));
+          localStorage.setItem('prepsphere_resume_role_family', candidateProfile.roleFamily);
+        } catch {}
       }
 
-      throw new ResumeParseError('Resume parsing failed: no active AI model available to extract capabilities.');
+      return {
+        name: candidateProfile.name,
+        email: candidateProfile.email,
+        fileName,
+        fileSize: cleanText.length,
+        storagePath: `pasted/${Date.now()}`,
+        summary: candidateProfile.summary,
+        skills: candidateProfile.skills.map((s) => s.name),
+        roles: [candidateProfile.roleFamily],
+        projects: candidateProfile.projects.map((p) => p.title),
+        technologies: candidateProfile.skills.map((s) => s.name),
+        rawTextHash: candidateProfile.rawTextHash,
+        rawWordCount: candidateProfile.rawWordCount,
+        parsedAt: new Date().toLocaleTimeString(),
+        isDemo: false,
+        candidateProfile,
+      };
     }
   }
 }

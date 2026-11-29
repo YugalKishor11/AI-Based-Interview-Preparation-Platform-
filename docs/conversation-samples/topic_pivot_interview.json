@@ -1,0 +1,55 @@
+{
+  "sessionId": "sim-topic-pivot-002",
+  "candidate": {
+    "name": "Marcus Vance",
+    "roleFamily": "ai_ml",
+    "targetRole": "Senior Computer Vision Engineer"
+  },
+  "interviewer": {
+    "name": "Rohan Verma",
+    "style": "Challenging",
+    "model": "gemini-flash-lite-latest",
+    "speechTier": "Browser Recognition"
+  },
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hello! I am Rohan Verma, your interviewer today. I reviewed your background in computer vision, particularly 'Real-time Autonomous Vehicle Perception Pipeline'. Let's begin with your pipeline design and edge latency constraints."
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "Can we do any other new question related to Artificial Intelligence and machine learning?",
+      "intent": "topic_change_request",
+      "requestedTopic": "Artificial Intelligence & Machine Learning"
+    },
+    {
+      "turnSeq": 2,
+      "role": "interviewer",
+      "spokenText": "Understood, let's pivot to Machine Learning: Let's consider a scenario in Model Architecture Selection & Inductive Bias: Selecting architectures based on compute, latency, and inductive bias. How would you approach designing a resilient solution here, taking into account FlashAttention mechanism and KV-cache memory complexity?",
+      "action": "acknowledge_and_pivot",
+      "sourceTag": "role_pack:aiml-model-architecture",
+      "consistencyVerified": true,
+      "contradictionDetected": false
+    },
+    {
+      "turnSeq": 3,
+      "role": "candidate",
+      "spokenText": "It is done by testing.",
+      "rawSpeechInput": "it is done by testing it is done by testing",
+      "deduplicated": true,
+      "intent": "partial_answer",
+      "answerQuality": "weak",
+      "anchors": ["testing"]
+    },
+    {
+      "turnSeq": 4,
+      "role": "interviewer",
+      "spokenText": "Thanks for that initial perspective. When testing that layer, what specific failure modes or profiling metrics would you watch for to isolate GPU memory bottlenecks?",
+      "action": "probe",
+      "judgmentalLanguageDetected": false,
+      "repeatedQuestionText": false
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+Marcus Vance
+Senior Computer Vision Engineer | marcus.vance@vision-labs.io
+
+SUMMARY
+Computer Vision engineer with 6 years experience deploying deep convolutional networks and vision transformers for autonomous perception.
+
+TECHNICAL SKILLS
+Core: PyTorch, CUDA, OpenCV, C++, Python, TensorRT
+Architectures: YOLOv9, ConvNeXt, Vision Transformers (ViT), Mask R-CNN
+Deployment: TensorRT-LLM, ONNX Runtime, Docker, Triton Inference Server
+
+KEY PROJECTS
+Real-time Autonomous Vehicle Perception Pipeline
+- Developed multi-camera 3D object detection system utilizing ConvNeXt backbones and TensorRT-LLM int8 quantization, running at 45 FPS with 18ms latency.
+- Reduced false positive bounding box detections in adverse weather conditions by 32% using synthetic rainy dataset augmentation.
+
+Industrial Defect Segmentation Network
+- Trained hybrid ViT-CNN segmentation network on 500,000 wafer images, achieving 94.6% mIoU.
+- Accelerated inference latency by 4x using customized FP16 CUDA kernels on NVIDIA Jetson Orin.

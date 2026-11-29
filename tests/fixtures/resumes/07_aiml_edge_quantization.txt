@@ -1,0 +1,18 @@
+Kenji Takahashi
+Embedded AI & Quantization Specialist | kenji.t@edge-compute.jp
+
+SUMMARY
+Hardware-aware machine learning engineer specializing in small language models, INT4/INT8 quantization, and mobile edge accelerators.
+
+TECHNICAL SKILLS
+Quantization: AWQ, GPTQ, SmoothQuant, llama.cpp, ONNX Runtime, Metal
+Platforms: Apple Silicon, ARM64, Qualcomm NPU, NVIDIA Jetson
+Languages: C++, Python, CUDA, PyTorch
+
+KEY PROJECTS
+4-bit Quantized On-Device SLM Inference
+- Deployed AWQ and GPTQ 4-bit quantized Mistral-7B models on ARM64 mobile NPUs using llama.cpp and ONNX Runtime, achieving 18 tokens/sec.
+- Retained 98.4% of FP16 perplexity while cutting memory footprint from 14GB down to 4.1GB.
+
+Mixed-Precision Edge Compression
+- Optimized int8 convolution pipelines on Apple Silicon Metal shaders for mobile devices.

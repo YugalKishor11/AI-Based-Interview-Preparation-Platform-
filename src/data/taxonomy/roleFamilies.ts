@@ -15,6 +15,8 @@ export interface RoleQuestion {
   text: string;
   guidance: string;
   expectedKeywords: string[];
+  sourceTag?: string;
+  groundingSnippet?: string;
 }
 
 export interface RoleDrillDay {

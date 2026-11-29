@@ -52,7 +52,7 @@
 
 ### Turn 6 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "I did not catch the technical details on that. Could you walk me through your approach to When scaling a relational database past a single primary write node, how do you approach sharding keys, rebalancing, and read-your-own-writes consistency across replicas.?"
+> "Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?"
 
 ### Turn 6 (Candidate)
 **Candidate**:

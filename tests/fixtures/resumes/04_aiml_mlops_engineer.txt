@@ -1,0 +1,19 @@
+David Kim
+Lead MLOps Engineer | david.kim@cloud-mlops.dev
+
+SUMMARY
+MLOps lead with deep expertise in Kubeflow, MLflow model registries, automated drift telemetry, and distributed inference serving.
+
+TECHNICAL SKILLS
+Platforms: Kubeflow, MLflow, Triton Inference Server, Kubernetes, Docker, AWS EKS
+Monitoring: Prometheus, Grafana, Evidently AI, Weights & Biases
+Languages: Python, Go, Bash, SQL
+
+KEY PROJECTS
+Autonomous ML Training & Continuous Deployment Flywheel
+- Architected Kubeflow MLOps pipeline on AWS EKS serving 120 production models on Triton Inference Server.
+- Reduced model deployment lead time from 3 weeks to 25 minutes through automated shadow canary scoring.
+
+Automated Data & Concept Drift Telemetry
+- Implemented real-time Population Stability Index (PSI) and Kolmogorov-Smirnov drift alarms with MLflow registry.
+- Triggered automated retraining jobs whenever feature drift exceeded statistical significance thresholds.

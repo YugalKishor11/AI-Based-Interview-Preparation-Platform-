@@ -51,6 +51,7 @@ export interface RoomContext {
   silenceWarning: boolean;
   silenceReason: string | null;
   sttAdapterName: string;
+  lastLatencyMs?: number;
 }
 
 export const initialRoomContext: RoomContext = {
@@ -169,6 +170,7 @@ export function roomReducer(context: RoomContext, action: RoomAction): RoomConte
         fallbackActive: Boolean(resp.fallbackUsed),
         interimCandidateTranscript: '',
         silenceWarning: false,
+        lastLatencyMs: resp.latencyMs,
       };
     }
 

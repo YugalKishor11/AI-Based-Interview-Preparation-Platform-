@@ -29,6 +29,11 @@ interface ConversationDebugPanelProps {
   turns: TurnDebugData[];
   activePhase?: string;
   currentSeedId?: string;
+  resumeProfileId?: string;
+  detectedRoleFamily?: string;
+  questionSourceTag?: string;
+  planHash?: string;
+  groundingEvidenceSnippet?: string;
 }
 
 export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
@@ -37,6 +42,11 @@ export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
   turns,
   activePhase = 'core',
   currentSeedId = 'seed-1',
+  resumeProfileId = 'res-profile-default',
+  detectedRoleFamily = 'AI / Machine Learning',
+  questionSourceTag = 'resume_project:rag-engine',
+  planHash = 'hash-7f8a9b',
+  groundingEvidenceSnippet,
 }) => {
   // Only render if dev mode is enabled
   if (import.meta.env.VITE_SHOW_DEV !== 'true') {
@@ -77,6 +87,32 @@ export const ConversationDebugPanel: React.FC<ConversationDebugPanelProps> = ({
             <span className="text-[10px] text-txt-muted block uppercase">Turns Logged</span>
             <span className="font-bold text-secondary">{turns.length}</span>
           </div>
+        </div>
+
+        {/* Resume Grounding Telemetry (Prompt 6D) */}
+        <div className="p-3 mb-4 rounded-xl bg-primary/10 border border-primary/20 text-xs space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-primary uppercase flex items-center gap-1">
+              <Shield className="w-3 h-3" /> Grounding Telemetry
+            </span>
+            <span className="font-mono text-[10px] text-txt-muted">Plan: {planHash}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div>
+              <span className="text-txt-muted block text-[10px]">Detected Role Family</span>
+              <span className="font-semibold text-txt">{detectedRoleFamily}</span>
+            </div>
+            <div>
+              <span className="text-txt-muted block text-[10px]">Current Question Source</span>
+              <span className="font-mono text-emerald-400 font-semibold">{questionSourceTag}</span>
+            </div>
+          </div>
+          {groundingEvidenceSnippet && (
+            <div className="pt-1 border-t border-primary/15">
+              <span className="text-[10px] text-txt-muted block">Resume Grounding Evidence:</span>
+              <p className="italic text-txt-2 text-[11px] leading-relaxed">"{groundingEvidenceSnippet}"</p>
+            </div>
+          )}
         </div>
 
         {/* Turn History List (Newest first) */}

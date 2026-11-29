@@ -1,0 +1,22 @@
+Dr. Sarah Chen
+Staff AI Research Scientist | sarah.chen@ai-research.org
+
+SUMMARY
+Staff Machine Learning Researcher with 8+ years specializing in foundation large language models, distributed training architectures, and parameter-efficient fine-tuning.
+
+TECHNICAL SKILLS
+Languages & Frameworks: PyTorch, Python, CUDA, C++, JAX
+Distributed Training: FSDP, DeepSpeed ZeRO-3, Megatron-LM, FlashAttention-2
+LLM Alignment: LoRA, QLoRA, DPO, RLHF, Hugging Face Transformers
+Infrastructure: Slurm, AWS EC2 (p4de/p5 instances), Docker, Weights & Biases
+
+PROFESSIONAL EXPERIENCE & PROJECTS
+UltraLLM 70B Distributed Pre-training
+- Architected 70B parameter dense transformer pre-training across 256 H100 GPUs using FSDP ZeRO-3 and FlashAttention-2, achieving 420 TFLOPS per accelerator.
+- Solved mixed-precision numerical instability by transitioning optimizer states to BF16 with gradient clipping.
+- Implemented 3D parallelism (tensor, pipeline, and data parallelism) eliminating inter-node communication bottlenecks.
+
+Parameter-Efficient Multi-Task Adaptation Engine
+- Designed modular LoRA adapter pool with rank-16 decomposition across all linear projections, reducing fine-tuning memory by 68%.
+- Merged task-specific LoRA weights into foundation base models with zero inference latency overhead.
+- Benchmarked evaluation metrics on MMLU, GSM8K, and HumanEval showing <0.5% degradation vs full fine-tuning.

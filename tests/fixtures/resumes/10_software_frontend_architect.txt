@@ -1,0 +1,18 @@
+Liam O'Connor
+Staff Frontend Architect | liam.oconnor@web-arch.dev
+
+SUMMARY
+Frontend architect specializing in micro-frontends, high-performance web applications, and modular component design systems.
+
+TECHNICAL SKILLS
+Languages: TypeScript, JavaScript, HTML5, CSS3
+Frameworks & Libraries: React, Next.js, Vite, Tailwind CSS, WebGL, Redux Toolkit
+Testing & Quality: Jest, Playwright, Cypress, Lighthouse Performance Profiling
+
+KEY PROJECTS
+Design System & Micro-Frontend Platform
+- Architected unified React design system and module federation architecture serving 8 product suites with sub-100ms TTI.
+- Enforced strict WCAG 2.1 AA accessibility standards across 150 reusable components.
+
+High-Performance Data Visualization Grid
+- Developed virtualized canvas grid rendering 100,000 rows at 60 FPS without memory leaks.

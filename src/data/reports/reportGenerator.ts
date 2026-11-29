@@ -249,17 +249,26 @@ export async function generateDynamicReport(params: GenerateReportParams): Promi
 
     const { quote } = extractVerbatimQuote([candidateTranscript]);
 
+    const isProjectQuestion = Boolean(q.sourceTag?.startsWith('resume_project:'));
+    const evidenceReason = isMinimalResponse
+      ? 'Response lacked domain depth and concrete technical examples.'
+      : isProjectQuestion
+      ? `Demonstrated project ownership and defended architectural implementation of ${q.topic}.`
+      : `Demonstrated domain awareness with specific relevance to ${q.topic}.`;
+
+    const strengths = isMinimalResponse
+      ? ['Directness']
+      : isProjectQuestion
+      ? [`Defended implementation details of ${q.topic}`, `Articulated architectural trade-offs grounded in resume project`]
+      : [`Addressed core question scenario`, `Grounded response in ${roleFamily.name} terminology`];
+
     questionsFeedback.push({
       qIndex: idx + 1,
       qText: q.text,
       candidateTranscript,
       evidence: `"${quote}"`,
-      evidenceReason: isMinimalResponse
-        ? 'Response lacked domain depth and concrete technical examples.'
-        : `Demonstrated domain awareness with specific relevance to ${q.topic}.`,
-      strengths: isMinimalResponse
-        ? ['Directness']
-        : [`Addressed core question scenario`, `Grounded response in ${roleFamily.name} terminology`],
+      evidenceReason,
+      strengths,
       gaps: isMinimalResponse
         ? ['Lacked practical implementation examples', 'No quantitative metrics cited']
         : ['Could expand on failure recovery and edge cases'],

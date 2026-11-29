@@ -1,0 +1,17 @@
+Chloe Dupont
+Alignment & RLHF Research Engineer | chloe.dupont@alignment-lab.eu
+
+SUMMARY
+Research engineer working on post-training alignment, Direct Preference Optimization, and model safety verification.
+
+TECHNICAL SKILLS
+Alignment: RLHF, DPO, PPO, Reward Modeling, LlamaGuard, NeMo Guardrails
+Stack: PyTorch, Hugging Face Transformers, TRL, DeepSpeed, Python
+
+KEY PROJECTS
+Direct Preference Optimization for Coding Assistants
+- Implemented DPO and PPO reinforcement learning from human feedback on 13B base model, eliminating 85% of sycophantic responses.
+- Evaluated win rates against GPT-4 on CodeXGlue and custom internal programming rubrics.
+
+Reward Model Calibration & Adversarial Red-Teaming
+- Designed Bradley-Terry reward model evaluated against 5,000 adversarial jailbreak prompts.

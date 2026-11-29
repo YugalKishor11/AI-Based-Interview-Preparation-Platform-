@@ -1,0 +1,69 @@
+{
+  "sessionId": "sim-aiml-grounded-001",
+  "candidate": {
+    "name": "Dr. Sarah Chen",
+    "roleFamily": "ai_ml",
+    "targetRole": "Staff Machine Learning Researcher",
+    "resumeFile": "01_aiml_staff_researcher.txt",
+    "groundingConfidence": 0.95
+  },
+  "interviewer": {
+    "name": "Priya Sharma",
+    "style": "Balanced",
+    "model": "gemini-flash-lite-latest",
+    "speechTier": "Browser Recognition"
+  },
+  "groundedPlan": {
+    "planHash": "plan_9a8f21b",
+    "groundingRatio": 0.8,
+    "isRolePackMode": false
+  },
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hello! I am Priya Sharma, your interviewer today. I reviewed your technical background, especially your work on 'UltraLLM 70B Distributed Pre-training'. We will explore your hands-on engineering depth today. Let's start with our first area: Looking at your experience on 'UltraLLM 70B Distributed Pre-training', you noted: 'Architected 70B parameter dense transformer pre-training across 256 H100 GPUs using FSDP ZeRO-3 and FlashAttention-2, achieving 420 TFLOPS per accelerator.' Could you walk me through the end-to-end architecture you designed, particularly regarding your use of FSDP, DeepSpeed, and how you decoupled core components?",
+      "sourceTag": "resume_project:proj-1",
+      "groundingSnippet": "Architected 70B parameter dense transformer pre-training across 256 H100 GPUs using FSDP ZeRO-3 and FlashAttention-2, achieving 420 TFLOPS per accelerator."
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "We partitioned our 70B model using PyTorch FSDP with ZeRO-3 memory sharding across 32 nodes of 8 H100 SXM5 accelerators each. By overlapping gradient all-reduce communication with the backward pass computation and utilizing FlashAttention-2 to eliminate intermediate attention matrix materialization, we sustained 420 TFLOPS per GPU while maintaining numerical stability in BF16.",
+      "intent": "answer",
+      "answerQuality": "strong",
+      "anchors": ["FSDP with ZeRO-3", "FlashAttention-2", "sustained 420 TFLOPS"]
+    },
+    {
+      "turnSeq": 2,
+      "role": "interviewer",
+      "spokenText": "You mentioned 'FlashAttention-2'. When scaling tensor parallelism across nodes, how did you mitigate inter-node NVLink versus InfiniBand communication latency?",
+      "action": "probe",
+      "targetAnchor": "FlashAttention-2"
+    },
+    {
+      "turnSeq": 3,
+      "role": "candidate",
+      "spokenText": "We kept tensor parallelism strictly intra-node over 900 GB/s NVLink, and only used FSDP data parallelism across nodes via 400 Gbps RoCE v2 InfiniBand. This ensured that high-frequency all-gather operations never traversed the inter-node network.",
+      "intent": "answer",
+      "answerQuality": "strong",
+      "anchors": ["intra-node over 900 GB/s NVLink", "RoCE v2 InfiniBand"]
+    },
+    {
+      "turnSeq": 4,
+      "role": "interviewer",
+      "spokenText": "That clarifies the communication topology nicely. Moving on to parameter-efficient fine-tuning: In your LoRA adapter architecture, how did you mathematically select rank r and alpha scaling factors across linear projections?",
+      "action": "next_question",
+      "sourceTag": "resume_project:proj-2"
+    }
+  ],
+  "evaluationSummary": {
+    "overallScore": 94,
+    "confidence": "High (Grounded in transcript)",
+    "rubric": {
+      "Model Architecture & Training Scale": 4.8,
+      "Distributed Parallelism & Communication": 4.9,
+      "Parameter-Efficient Tuning (LoRA)": 4.6
+    }
+  }
+}

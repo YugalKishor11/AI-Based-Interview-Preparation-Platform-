@@ -1,0 +1,16 @@
+Maya Lin
+Junior Machine Learning Engineer | maya.lin@ml-grad.edu
+
+SUMMARY
+Junior ML engineer with hands-on coursework and project experience in transformer classification and text mining.
+
+TECHNICAL SKILLS
+Languages & Tools: Python, PyTorch, Hugging Face, Scikit-learn, Pandas, NumPy, Git
+
+KEY PROJECTS
+Customer Sentiment Classification System
+- Fine-tuned RoBERTa on 50,000 customer reviews using Hugging Face Transformers, achieving 91% F1 score.
+- Analyzed false positive failure modes on sarcastic review comments.
+
+Topic Modeling & Clustering
+- Implemented BERTopic for unsupervised support ticket categorization across 12,000 internal logs.

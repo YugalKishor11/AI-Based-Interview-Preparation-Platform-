@@ -1,0 +1,17 @@
+Aarav Patel
+Speech & Audio AI Specialist | aarav.patel@speech-ai.org
+
+SUMMARY
+Acoustic modeling and automatic speech recognition engineer specializing in streaming transformers and neural vocoders.
+
+TECHNICAL SKILLS
+Speech & Audio: Whisper, Conformer, Kaldi, CTC Loss, HiFi-GAN, WebRTC
+Frameworks: PyTorch, Torchaudio, Python, C++, Docker
+
+KEY PROJECTS
+Low-Latency Multilingual ASR Engine
+- Fine-tuned Conformer CTC model and Whisper Large-v3 on 10,000 hours of multi-accented speech data, reducing WER by 24%.
+- Achieved real-time streaming recognition with under 120ms chunk latency using chunked causal self-attention.
+
+Streaming Neural Voice Synthesizer
+- Implemented HiFi-GAN vocoder with streaming chunked inference achieving 65ms first-packet latency.

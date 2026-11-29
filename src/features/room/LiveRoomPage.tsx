@@ -120,7 +120,7 @@ async function callNextTurnApi(params: {
     if (stored) {
       resumableState = { ...resumableState, ...JSON.parse(stored) };
     }
-  } catch {}
+  } catch { }
 
   const result = await conversationEngine.executeTurn({
     sessionId: params.sessionId,
@@ -150,7 +150,7 @@ async function callNextTurnApi(params: {
   const newFollowups = result.decision.resetFollowUps
     ? 0
     : (resumableState.followups_used_for_current || 0) +
-      (result.decision.move === 'follow_up' || result.decision.move === 'probe' ? 1 : 0);
+    (result.decision.move === 'follow_up' || result.decision.move === 'probe' ? 1 : 0);
 
   const updatedConsecutiveNonAnswers = result.decision.markAsNonAnswer
     ? (resumableState.consecutive_non_answers || 0) + 1
@@ -186,14 +186,14 @@ async function callNextTurnApi(params: {
 
   try {
     localStorage.setItem(resumeKey, JSON.stringify(updatedResumable));
-  } catch {}
+  } catch { }
 
   const responsePayload: NextTurnResponse = {
     action: result.decision.isCompleted
       ? 'wrap_up'
       : result.decision.advanceQuestion
-      ? 'next_question'
-      : 'ask_followup',
+        ? 'next_question'
+        : 'ask_followup',
     spokenText: result.spokenText,
     position: nextPos,
     turnSeq: params.turnSeq + 1,
@@ -264,7 +264,7 @@ export const LiveRoomPage: React.FC = () => {
       if (techStr) {
         skills = JSON.parse(techStr);
       }
-    } catch {}
+    } catch { }
     return selectQuestionSeeds({ roleFamily: targetRole, candidateSkills: skills, count: 5 });
   });
 
@@ -374,7 +374,7 @@ export const LiveRoomPage: React.FC = () => {
     try {
       localStorage.setItem('prepsphere_selected_persona_id', newPersonaId);
       localStorage.setItem('prepsphere_selected_voice_id', newVoice.id);
-    } catch {}
+    } catch { }
 
     // Immediately stop ongoing speech and switch voice for future turns
     ttsService.stop();
@@ -406,12 +406,12 @@ export const LiveRoomPage: React.FC = () => {
     context.state === 'interviewer_speaking'
       ? 'speaking'
       : context.state === 'listening' || context.state === 'candidate_answering'
-      ? 'listening'
-      : context.state === 'processing' || isProcessingAi
-      ? 'thinking'
-      : context.state === 'reconnecting'
-      ? 'reconnecting'
-      : 'idle';
+        ? 'listening'
+        : context.state === 'processing' || isProcessingAi
+          ? 'thinking'
+          : context.state === 'reconnecting'
+            ? 'reconnecting'
+            : 'idle';
 
   // Elapsed timer loop
   useEffect(() => {
@@ -471,7 +471,7 @@ export const LiveRoomPage: React.FC = () => {
           dispatch({ type: 'RESUME_SESSION_STATE', state: parsed });
           return;
         }
-      } catch {}
+      } catch { }
     }
 
     // Initial Turn (Turn 0) with Warm Professional Greeting (C4)
@@ -661,7 +661,7 @@ export const LiveRoomPage: React.FC = () => {
     setConversationTurns(updatedTurns);
     try {
       localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedTurns));
-    } catch {}
+    } catch { }
 
     const currentSeed = questionSeeds[context.currentQuestionIndex] || questionSeeds[0];
     const nextSeed = questionSeeds[context.currentQuestionIndex + 1];
@@ -715,7 +715,7 @@ export const LiveRoomPage: React.FC = () => {
       setConversationTurns(updatedHistory);
       try {
         localStorage.setItem(`prepsphere_answers_${sessionId}`, JSON.stringify(updatedHistory));
-      } catch {}
+      } catch { }
 
       // Push telemetry into Conversation Debug Panel (C0)
       setDebugTurns((prev) => [
@@ -809,7 +809,7 @@ export const LiveRoomPage: React.FC = () => {
             is_completed: false,
           })
         );
-      } catch {}
+      } catch { }
     }
   };
 
@@ -1027,18 +1027,16 @@ export const LiveRoomPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSideView('transcript')}
-                className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${
-                  sideView === 'transcript' ? 'bg-primary/20 text-txt' : 'text-txt-muted hover:text-txt'
-                }`}
+                className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${sideView === 'transcript' ? 'bg-primary/20 text-txt' : 'text-txt-muted hover:text-txt'
+                  }`}
               >
                 Live Dialogue ({conversationTurns.length})
               </button>
               <button
                 type="button"
                 onClick={() => setSideView('code')}
-                className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${
-                  sideView === 'code' ? 'bg-primary/20 text-txt' : 'text-txt-muted hover:text-txt'
-                }`}
+                className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${sideView === 'code' ? 'bg-primary/20 text-txt' : 'text-txt-muted hover:text-txt'
+                  }`}
               >
                 Code & Design
               </button>
@@ -1092,24 +1090,23 @@ export const LiveRoomPage: React.FC = () => {
             context.micState === 'listening'
               ? 'Microphone listening. Click to finish and submit answer.'
               : context.micState === 'muted'
-              ? 'Microphone muted. Click to unmute.'
-              : context.micState === 'requesting'
-              ? 'Connecting microphone...'
-              : context.micState === 'error'
-              ? 'Microphone error. Click to retry.'
-              : 'Start speaking answer (or hold Spacebar)'
+                ? 'Microphone muted. Click to unmute.'
+                : context.micState === 'requesting'
+                  ? 'Connecting microphone...'
+                  : context.micState === 'error'
+                    ? 'Microphone error. Click to retry.'
+                    : 'Start speaking answer (or hold Spacebar)'
           }
-          className={`px-4 py-3 rounded-2xl border transition-all flex items-center gap-2 ${
-            context.micState === 'listening'
-              ? 'bg-emerald-500 text-black border-emerald-400 shadow-lg shadow-emerald-500/25 scale-105 font-bold'
-              : context.micState === 'muted'
+          className={`px-4 py-3 rounded-2xl border transition-all flex items-center gap-2 ${context.micState === 'listening'
+            ? 'bg-emerald-500 text-black border-emerald-400 shadow-lg shadow-emerald-500/25 scale-105 font-bold'
+            : context.micState === 'muted'
               ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
               : context.micState === 'requesting'
-              ? 'bg-primary/20 border-primary text-primary font-semibold'
-              : context.micState === 'error'
-              ? 'bg-danger/20 border-danger text-danger font-semibold'
-              : 'bg-surface hover:bg-elevated border-border/20 text-txt font-semibold'
-          }`}
+                ? 'bg-primary/20 border-primary text-primary font-semibold'
+                : context.micState === 'error'
+                  ? 'bg-danger/20 border-danger text-danger font-semibold'
+                  : 'bg-surface hover:bg-elevated border-border/20 text-txt font-semibold'
+            }`}
           title={
             context.micState === 'listening'
               ? 'Click to finish speaking (or release Spacebar)'
@@ -1150,11 +1147,10 @@ export const LiveRoomPage: React.FC = () => {
           <button
             type="button"
             onClick={toggleMute}
-            className={`p-3 rounded-2xl border transition-colors ${
-              isMuted
-                ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                : 'bg-surface hover:bg-elevated border-border/20 text-txt'
-            }`}
+            className={`p-3 rounded-2xl border transition-colors ${isMuted
+              ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+              : 'bg-surface hover:bg-elevated border-border/20 text-txt'
+              }`}
             title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
           >
             {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -1263,6 +1259,10 @@ export const LiveRoomPage: React.FC = () => {
         turns={debugTurns}
         activePhase="core"
         currentSeedId={questionSeeds[context.currentQuestionIndex]?.id}
+        detectedRoleFamily={activeQuestions[context.currentQuestionIndex]?.topic || 'AI / Machine Learning'}
+        questionSourceTag={questionSeeds[context.currentQuestionIndex]?.id ? `seed:${questionSeeds[context.currentQuestionIndex]?.id}` : 'role_pack:ai_ml'}
+        planHash={`plan-${sessionId.slice(-6)}`}
+        groundingEvidenceSnippet={questionSeeds[context.currentQuestionIndex]?.intent}
       />
     </div>
   );

@@ -323,6 +323,7 @@ export const NextTurnResponseSchema = z.object({
   nextQuestionIndex: z.number().optional(),
   timeRemainingSeconds: z.number().optional().default(1800),
   fallbackUsed: z.boolean().optional(),
+  latencyMs: z.number().optional(),
 });
 export type NextTurnResponse = z.infer<typeof NextTurnResponseSchema>;
 
@@ -504,6 +505,7 @@ export const ConverseTurnIntentSchema = z.enum([
   'clarification_request',
   'repeat_request',
   'skip_request',
+  'topic_change_request',
   'dont_know',
   'off_topic',
   'low_effort',
@@ -525,6 +527,7 @@ export const ConverseTurnAnalysisSchema = z.object({
   gaps: z.array(z.string()).default([]),
   confidence: z.number().min(0).max(1),
   reasoning: z.string().optional(),
+  requestedTopic: z.string().optional(),
 });
 export type ConverseTurnAnalysis = z.infer<typeof ConverseTurnAnalysisSchema>;
 
@@ -534,6 +537,7 @@ export const ConverseDecisionMoveSchema = z.enum([
   'clarify',
   'repeat',
   'acknowledge_and_move_on',
+  'acknowledge_and_pivot',
   'redirect',
   'ask_again',
   'simplify_or_hint_offer',
@@ -578,4 +582,8 @@ export const ConverseResponseSchema = z.object({
   model: z.string().optional(),
 });
 export type ConverseResponse = z.infer<typeof ConverseResponseSchema>;
+
+// Export Resume Profile & Grounding Schemas (Prompt 6D)
+export * from './resumeProfile';
+
 

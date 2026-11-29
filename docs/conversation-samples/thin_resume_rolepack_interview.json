@@ -1,0 +1,36 @@
+{
+  "sessionId": "sim-thin-resume-003",
+  "candidate": {
+    "name": "Alex Reed",
+    "roleFamily": "ai_ml",
+    "targetRole": "Machine Learning Infrastructure Engineer",
+    "resumeType": "thin_unstructured",
+    "isRolePackMode": true
+  },
+  "interviewer": {
+    "name": "Aanya Patel",
+    "style": "Supportive",
+    "model": "gemini-flash-lite-latest",
+    "speechTier": "Browser Recognition"
+  },
+  "groundedPlan": {
+    "planHash": "plan_7b31c0e",
+    "groundingRatio": 0.0,
+    "isRolePackMode": true,
+    "modeLabel": "Role Pack Mode (Calibrated Standard Competencies)"
+  },
+  "dialogue": [
+    {
+      "turnSeq": 0,
+      "role": "interviewer",
+      "spokenText": "Hello! I am Aanya Patel, your interviewer today. We will be exploring your technical depth in Machine Learning Infrastructure Engineer, beginning with Problem Formulation & Metric Alignment. Let's consider how you formulate objective loss functions when true business metrics are non-differentiable."
+    },
+    {
+      "turnSeq": 1,
+      "role": "candidate",
+      "spokenText": "When the business KPI like conversion rate is non-differentiable, we use surrogate loss functions such as binary cross-entropy with temperature scaling, and optimize offline ranking with NDCG surrogate losses like LambdaMART or Softmax cross-entropy.",
+      "intent": "answer",
+      "answerQuality": "adequate"
+    }
+  ]
+}

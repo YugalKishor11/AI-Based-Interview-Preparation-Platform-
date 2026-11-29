@@ -1,0 +1,19 @@
+Elena Rostova
+Senior NLP & RAG Architect | elena.rostova@nlp-systems.net
+
+SUMMARY
+Specialist in semantic search, vector databases, and production Retrieval-Augmented Generation architectures.
+
+TECHNICAL SKILLS
+Frameworks: LangChain, LlamaIndex, Hugging Face, PyTorch, Python
+Vector Databases: Milvus, Pinecone, Qdrant, Chroma
+Information Retrieval: BM25, Cross-Encoder Re-ranking, Reciprocal Rank Fusion (RRF), Dense Embeddings
+
+KEY PROJECTS
+Enterprise Multi-Hop Financial RAG Platform
+- Built hybrid retrieval engine combining Milvus dense embeddings (text-embedding-3) with BM25 sparse search and cross-encoder re-ranking, serving 2M daily legal queries with sub-300ms p95 latency.
+- Decreased hallucination rates by 41% utilizing RAG Triad automated evaluation metrics (Faithfulness and Context Relevance).
+
+Contextual Chunking & Hallucination Guardrail
+- Implemented semantic chunking and automated Faithfulness evaluator using RAG Triad.
+- Preserved hierarchical markdown document structures to prevent orphan headings during PDF vector indexing.

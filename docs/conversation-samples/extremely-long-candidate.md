@@ -20,7 +20,7 @@
 
 ### Turn 2 (AI)
 **Daniel Brooks (Virtual AI)**:
-> "I did not catch the technical details on that. Could you walk me through your approach to Describe a situation where you had a fundamental architectural disagreement with senior peers or product leadership. How did you structure the debate and move forward.?"
+> "Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?"
 
 ### Turn 2 (Candidate)
 **Candidate**:

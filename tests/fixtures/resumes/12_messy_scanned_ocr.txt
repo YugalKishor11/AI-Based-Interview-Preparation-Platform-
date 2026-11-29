@@ -1,0 +1,11 @@
+R E S U M E
+CANDIDATE: Priya Narayan
+Email: priya.n@scanned-docs.net
+
+T e c h n i c a l   S k i l l s :
+PyTorch, TensorFlow, Python, CUDA, Hugging Face
+
+E x p e r i e n c e :
+B u i l t   a n d   d e p l o y e d   d i s t r i b u t e d   m a c h i n e   l e a r n i n g   m o d e l s   w i t h   9 5 %   a c c u r a c y
+U s e d   R A G   a n d   v e c t o r   d a t a b a s e s   f o r   c h a t b o t s
+Fine-tuned BERT models for document classification in healthcare domains.

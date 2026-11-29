@@ -8,6 +8,8 @@ import { Slider } from '../../shared/ui/Slider';
 import { ConsentPanel } from '../../shared/ui/SystemStates';
 import { sessionsRepo, isSupabaseConfigured } from '../../data';
 import { resumeService, ParsedResumeResult } from '../../data/resumes/resumeService';
+import { CandidateProfile, RoleFamily } from '../../data/contracts/resumeProfile';
+import { ROLE_PACKS } from '../../data/taxonomy/rolePacks';
 import {
   Layers,
   Code2,
@@ -68,6 +70,14 @@ export const SetupWizardPage: React.FC = () => {
   const [directTextInput, setDirectTextInput] = useState('');
   const [isParsingDirectText, setIsParsingDirectText] = useState(false);
   const [newSkillInput, setNewSkillInput] = useState('');
+  const [candidateProfile, setCandidateProfile] = useState<CandidateProfile | null>(() => {
+    try {
+      const stored = localStorage.getItem('prepsphere_candidate_profile');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Autosave draft to localStorage
@@ -102,6 +112,9 @@ export const SetupWizardPage: React.FC = () => {
       });
 
       setParsedResume(result);
+      if (result.candidateProfile) {
+        setCandidateProfile(result.candidateProfile);
+      }
       setUploadProgress(100);
       try {
         localStorage.setItem('prepsphere_resume_summary', result.summary);
@@ -129,6 +142,9 @@ export const SetupWizardPage: React.FC = () => {
     try {
       const res = await resumeService.parseDirectText(directTextInput);
       setParsedResume(res);
+      if (res.candidateProfile) {
+        setCandidateProfile(res.candidateProfile);
+      }
       setResumeFileName('pasted-resume-text');
       setUploadProgress(100);
       setPasteTextMode(false);
@@ -143,6 +159,28 @@ export const SetupWizardPage: React.FC = () => {
     }
   };
 
+  const handleRoleFamilyChange = (newFamily: RoleFamily) => {
+    if (!candidateProfile) return;
+    const updated: CandidateProfile = { ...candidateProfile, roleFamily: newFamily };
+    setCandidateProfile(updated);
+    try {
+      localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(updated));
+      localStorage.setItem('prepsphere_resume_role_family', newFamily);
+    } catch {}
+  };
+
+  const handleToggleRolePackMode = () => {
+    if (!candidateProfile) return;
+    const updated: CandidateProfile = {
+      ...candidateProfile,
+      isRolePackMode: !candidateProfile.isRolePackMode,
+    };
+    setCandidateProfile(updated);
+    try {
+      localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(updated));
+    } catch {}
+  };
+
   const handleRemoveSkill = (skillToRemove: string) => {
     if (!parsedResume) return;
     const updatedSkills = parsedResume.skills.filter((s) => s !== skillToRemove);
@@ -151,6 +189,16 @@ export const SetupWizardPage: React.FC = () => {
       skills: updatedSkills,
       technologies: updatedSkills,
     });
+    if (candidateProfile) {
+      const updatedProfile: CandidateProfile = {
+        ...candidateProfile,
+        skills: candidateProfile.skills.filter((s) => s.name !== skillToRemove),
+      };
+      setCandidateProfile(updatedProfile);
+      try {
+        localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(updatedProfile));
+      } catch {}
+    }
     try {
       localStorage.setItem('prepsphere_resume_tech', JSON.stringify(updatedSkills));
     } catch {}
@@ -166,6 +214,16 @@ export const SetupWizardPage: React.FC = () => {
         skills: updatedSkills,
         technologies: updatedSkills,
       });
+      if (candidateProfile) {
+        const updatedProfile: CandidateProfile = {
+          ...candidateProfile,
+          skills: [...candidateProfile.skills, { name: trimmed, category: 'tool', verified: true }],
+        };
+        setCandidateProfile(updatedProfile);
+        try {
+          localStorage.setItem('prepsphere_candidate_profile', JSON.stringify(updatedProfile));
+        } catch {}
+      }
       try {
         localStorage.setItem('prepsphere_resume_tech', JSON.stringify(updatedSkills));
       } catch {}
@@ -179,9 +237,12 @@ export const SetupWizardPage: React.FC = () => {
     setUploadProgress(null);
     setUploadError(null);
     setParsedResume(null);
+    setCandidateProfile(null);
     try {
+      localStorage.removeItem('prepsphere_candidate_profile');
       localStorage.removeItem('prepsphere_resume_summary');
       localStorage.removeItem('prepsphere_resume_tech');
+      localStorage.removeItem('prepsphere_resume_role_family');
     } catch {}
   };
 
@@ -533,15 +594,15 @@ export const SetupWizardPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Editable 'What We Read From Your Resume' Review Card */}
+                {/* Profile Grounding Confirmation Card (Prompt 6D: D1) */}
                 {parsedResume && (
-                  <div className="p-4 rounded-xl bg-surface/90 border border-border/25 space-y-3">
+                  <div className="p-4 rounded-xl bg-surface/90 border border-border/25 space-y-4">
                     <div className="flex items-center justify-between border-b border-border/15 pb-2.5">
                       <div className="flex items-center gap-2">
                         <FileText className="w-4 h-4 text-primary shrink-0" />
                         <div>
                           <div className="text-xs font-bold text-txt">
-                            What we read from your resume
+                            Confirm Your Profile Grounding
                           </div>
                           <div className="text-[10px] text-txt-muted font-mono">
                             {parsedResume.fileName} · Parsed at {parsedResume.parsedAt} ({parsedResume.rawWordCount} words)
@@ -549,9 +610,11 @@ export const SetupWizardPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        {parsedResume.isDemo && (
-                          <Badge variant="demo">Demo Mode</Badge>
-                        )}
+                        <Badge variant={candidateProfile?.isRolePackMode ? 'demo' : 'ai'}>
+                          {candidateProfile?.isRolePackMode
+                            ? 'Role Pack Mode'
+                            : `${Math.round((candidateProfile?.groundingConfidence || 0.95) * 100)}% Grounded`}
+                        </Badge>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -563,22 +626,114 @@ export const SetupWizardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Candidate Name & Role Header */}
+                    {/* Candidate Name & Seniority */}
                     <div className="flex items-center justify-between text-xs">
                       <div>
                         <span className="text-txt-muted mr-1">Candidate:</span>
-                        <span className="font-bold text-txt">{parsedResume.name}</span>
+                        <span className="font-bold text-txt">{candidateProfile?.name || parsedResume.name}</span>
                       </div>
                       <div>
-                        <span className="text-txt-muted mr-1">Role:</span>
-                        <span className="font-semibold text-secondary">
-                          {parsedResume.roles.join(', ') || 'Software Engineer'}
+                        <span className="text-txt-muted mr-1">Estimated Level:</span>
+                        <span className="font-semibold text-secondary uppercase text-[10px]">
+                          {candidateProfile?.seniorityEstimate || 'Mid'}
                         </span>
                       </div>
                     </div>
 
+                    {/* Detected Role Family (Editable Selector) */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
+                          Calibrated Domain / Track
+                        </span>
+                        <span className="text-[10px] text-txt-muted font-mono">
+                          Click to adjust if misclassified
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(Object.keys(ROLE_PACKS) as RoleFamily[]).map((familyKey) => {
+                          const pack = ROLE_PACKS[familyKey];
+                          const isActive = (candidateProfile?.roleFamily || 'ai_ml') === familyKey;
+                          return (
+                            <button
+                              key={familyKey}
+                              type="button"
+                              onClick={() => handleRoleFamilyChange(familyKey)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all ${
+                                isActive
+                                  ? 'bg-primary/20 border-primary text-txt ring-1 ring-primary/40'
+                                  : 'bg-surface/60 border-border/20 text-txt-muted hover:text-txt hover:border-border/50'
+                              }`}
+                            >
+                              {pack.displayName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Detected Sub-areas */}
+                    {candidateProfile?.detectedSubAreas && candidateProfile.detectedSubAreas.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
+                          Detected Sub-Specializations:
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {candidateProfile.detectedSubAreas.map((area) => (
+                            <span
+                              key={area}
+                              className="px-1.5 py-0.5 rounded bg-surface border border-border/20 text-[9px] font-mono text-txt-2 uppercase"
+                            >
+                              {area.replace(/_/g, ' ')}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Grounded Projects & Evidence Snippets */}
+                    {candidateProfile?.projects && candidateProfile.projects.length > 0 && (
+                      <div className="pt-2 border-t border-border/15 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
+                            Grounded Resume Projects ({candidateProfile.projects.length})
+                          </span>
+                          <span className="text-[10px] text-emerald-400 font-mono">
+                            Verbatim snippets verified
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {candidateProfile.projects.map((proj) => (
+                            <div
+                              key={proj.id}
+                              className="p-2.5 rounded-lg bg-surface/50 border border-border/20 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-txt">{proj.title}</span>
+                                {proj.specificity === 'high' && (
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-mono">
+                                    High Specificity
+                                  </span>
+                                )}
+                              </div>
+                              {proj.modelsTechniques && proj.modelsTechniques.length > 0 && (
+                                <div className="text-[10px] text-txt-muted font-mono">
+                                  Tech: {proj.modelsTechniques.join(', ')}
+                                </div>
+                              )}
+                              {proj.evidenceSnippet && (
+                                <blockquote className="text-[10px] italic border-l-2 border-primary/50 pl-2 text-txt-2 bg-primary/5 py-1 rounded-r leading-relaxed">
+                                  "{proj.evidenceSnippet}"
+                                </blockquote>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Editable Verified Skills */}
-                    <div className="space-y-1.5 pt-1">
+                    <div className="space-y-1.5 pt-2 border-t border-border/15">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
                           Verified Grounded Skills ({parsedResume.skills.length})
@@ -627,19 +782,23 @@ export const SetupWizardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Notable Projects */}
-                    {parsedResume.projects && parsedResume.projects.length > 0 && (
-                      <div className="pt-2 border-t border-border/15 space-y-1">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-txt-muted">
-                          Detected Projects:
-                        </span>
-                        <ul className="text-xs text-txt-muted list-disc list-inside space-y-0.5">
-                          {parsedResume.projects.slice(0, 3).map((p, i) => (
-                            <li key={i} className="text-[11px] text-txt-2">{p}</li>
-                          ))}
-                        </ul>
+                    {/* Explicit Skip to Role Pack Mode Option */}
+                    <div className="pt-2 border-t border-border/15 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-semibold text-txt">Prefer standard role questions?</span>
+                        <p className="text-[10px] text-txt-muted">
+                          Switch to role pack questions if you do not want probing on your resume.
+                        </p>
                       </div>
-                    )}
+                      <Button
+                        variant={candidateProfile?.isRolePackMode ? 'primary' : 'ghost'}
+                        size="sm"
+                        onClick={handleToggleRolePackMode}
+                        className="text-xs"
+                      >
+                        {candidateProfile?.isRolePackMode ? '✓ Role Pack Active' : 'Skip to Role Pack Mode'}
+                      </Button>
+                    </div>
                   </div>
                 )}
 

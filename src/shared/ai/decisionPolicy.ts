@@ -14,6 +14,7 @@ export type TurnIntent =
   | 'silence_or_noise'
   | 'asks_about_ai_or_process'
   | 'candidate_question'
+  | 'topic_change_request'
   | 'distress_or_stop'
   | 'injection_attempt';
 
@@ -28,6 +29,7 @@ export interface TurnAnalysis {
   gaps: string[]; // What answer still needs
   confidence: number; // 0 to 1
   reasoning?: string;
+  requestedTopic?: string;
 }
 
 export interface ConversationStateInput {
@@ -47,6 +49,7 @@ export type DecisionMove =
   | 'clarify'
   | 'repeat'
   | 'acknowledge_and_move_on'
+  | 'acknowledge_and_pivot'
   | 'redirect'
   | 'ask_again' // Non-answer ladder step 1
   | 'simplify_or_hint_offer' // Non-answer ladder step 2
@@ -175,7 +178,23 @@ export function decideNextMove(
     };
   }
 
-  // 8. Skip request or "I don't know"
+  // 8. Topic change or pivot request
+  if (analysis.intent === 'topic_change_request') {
+    const nextIdx = state.currentQuestionIndex + 1;
+    const willComplete = isLastQuestion;
+    return {
+      move: willComplete ? 'wrap_up' : 'acknowledge_and_pivot',
+      advanceQuestion: !willComplete,
+      nextQuestionIndex: willComplete ? state.currentQuestionIndex : nextIdx,
+      resetFollowUps: true,
+      markAsNonAnswer: false,
+      markAsSkipped: false,
+      isCompleted: willComplete,
+      rationale: `Candidate requested topic pivot${analysis.requestedTopic ? ` to ${analysis.requestedTopic}` : ''}.`,
+    };
+  }
+
+  // 9. Skip request or "I don't know"
   if (analysis.intent === 'skip_request' || analysis.intent === 'dont_know') {
     const nextIdx = state.currentQuestionIndex + 1;
     const willComplete = isLastQuestion;

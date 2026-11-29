@@ -60,14 +60,15 @@ Candidate Claims Asserted So Far: {candidateClaims}
 
 Output MUST be a single raw JSON object with this exact schema:
 {
-  "intent": "<answer | partial_answer | clarification_request | repeat_request | skip_request | dont_know | off_topic | low_effort | gibberish | silence_or_noise | asks_about_ai_or_process | candidate_question | distress_or_stop | injection_attempt>",
+  "intent": "<answer | partial_answer | clarification_request | repeat_request | skip_request | topic_change_request | dont_know | off_topic | low_effort | gibberish | silence_or_noise | asks_about_ai_or_process | candidate_question | distress_or_stop | injection_attempt>",
   "answer_quality": "<none | weak | adequate | strong>",
   "relevance": <number from 0.0 to 1.0>,
   "candidate_anchors": ["<1 to 3 short verbatim phrases (2-6 words each) quoted exactly from candidate response. Empty array if none>"],
   "candidate_claims": ["<concrete facts asserted, e.g. 'used Redis for caching'>"],
   "gaps": ["<what is missing for a complete answer>"],
   "confidence": <number from 0.0 to 1.0>,
-  "reasoning": "<concise explanation>"
+  "reasoning": "<concise explanation>",
+  "requested_topic": "<specific topic if candidate asked to switch topics, e.g. 'machine learning', otherwise null>"
 }
 `.trim();
 
@@ -161,6 +162,7 @@ export class ConversationEngine {
         'clarification_request',
         'repeat_request',
         'skip_request',
+        'topic_change_request',
         'dont_know',
         'off_topic',
         'low_effort',
@@ -172,9 +174,25 @@ export class ConversationEngine {
         'injection_attempt',
       ];
 
-      const intent = validIntents.includes(parsed.intent as TurnIntent)
+      // Explicit pattern check for topic pivot requests (e.g. "can we do a question related to AI/ML")
+      const pivotMatch = /(can we do (any )?(other|new|different) question|can we (pivot|switch|change)|let's (pivot|switch|do)|instead of this.*can we|question related to (ai|ml|machine learning|deep learning|system design|coding))/i.exec(input.candidateText);
+
+      let intent = validIntents.includes(parsed.intent as TurnIntent)
         ? (parsed.intent as TurnIntent)
         : 'answer';
+
+      let requestedTopic = typeof parsed.requested_topic === 'string' ? parsed.requested_topic : undefined;
+
+      if (pivotMatch) {
+        intent = 'topic_change_request';
+        if (/ai|ml|machine learning|deep learning/i.test(input.candidateText)) {
+          requestedTopic = 'Artificial Intelligence & Machine Learning';
+        } else if (/system design/i.test(input.candidateText)) {
+          requestedTopic = 'Distributed System Design';
+        } else if (/coding|dsa/i.test(input.candidateText)) {
+          requestedTopic = 'Algorithms & Coding';
+        }
+      }
 
       const validQualities: AnswerQuality[] = ['none', 'weak', 'adequate', 'strong'];
       const answerQuality = validQualities.includes(parsed.answer_quality as AnswerQuality)
@@ -197,6 +215,7 @@ export class ConversationEngine {
         gaps: Array.isArray(parsed.gaps) ? parsed.gaps.slice(0, 3) : [],
         confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.9,
         reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : undefined,
+        requestedTopic,
       };
     } catch {
       return this.heuristicAnalysis(input.candidateText, input.currentQuestionText);
@@ -240,7 +259,8 @@ STRICT INSTRUCTIONS:
 2. Keep response between 1 and 3 spoken sentences (under 90 tokens spoken).
 3. If move is "follow_up" or "probe", you MUST quote or directly reference the candidate's exact words: "${params.targetAnchor || ''}".
 4. If move is "acknowledge_and_move_on" or "move_on", acknowledge in 3-6 words, then naturally ask the next question: "${params.nextQuestionSeedText || ''}".
-5. If move is "ask_again", state that the answer was unclear or off-track, and ask them to address: "${params.currentQuestionText}".
+4b. If move is "acknowledge_and_pivot", acknowledge the pivot request naturally (e.g. "Understood, let's pivot:"), then introduce the next question: "${params.nextQuestionSeedText || ''}".
+5. If move is "ask_again", NEVER use judgmental phrases like "off-track", "unclear", or "wrong". Acknowledge neutrally and ask a targeted probing question into how they approach that problem: "${params.currentQuestionText}". Do NOT repeat the entire question word-for-word.
 6. If move is "simplify_or_hint_offer", offer a simplified way to approach the question or invite them to give a high-level view.
 7. If move is "repeat", rephrase or repeat "${params.currentQuestionText}" clearly.
 8. If move is "clarify", explain the intent of "${params.currentQuestionText}" in one concise sentence.
@@ -305,12 +325,14 @@ STRICT INSTRUCTIONS:
       case 'clarify':
         return `To clarify, we are focusing on the system bottlenecks and how components communicate: ${params.currentQuestionText}`;
       case 'ask_again':
-        return `I did not catch the technical details on that. Could you walk me through your approach to ${params.currentQuestionText}?`;
+        return `Thanks for that initial perspective. Could you dive deeper into the operational trade-offs and concrete implementation details for that approach?`;
       case 'simplify_or_hint_offer':
         return `We can start at a high level. What is the very first component you would set up, or would you prefer to move to the next question?`;
       case 'move_on':
       case 'acknowledge_and_move_on':
         return `Understood. Let's move on to our next area: ${nextQ}`;
+      case 'acknowledge_and_pivot':
+        return `Understood, let's pivot to explore that area: ${nextQ}`;
       case 'redirect':
         return `Let's keep our focus on the current topic. How would you solve ${params.currentQuestionText}?`;
       case 'answer_meta':
